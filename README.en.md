@@ -4,7 +4,7 @@
 
 **A Claude Code plugin that installs an Orca-based multi-agent harness into a new project in one step.**
 
-Before execution approval, the front desk gives planning to one `product-manager` session. After approval, the coordinator assigns the plan's Tasks directly to knowledge-unit agents. The plugin provides `setup` for installation and `agent-author` for composing agents and skills. Project files live under `template/` and optional Codex files under `template-codex/`.
+Before execution approval, the front desk gives planning to one `product-manager` session. After approval, the coordinator assigns the plan's Tasks directly to knowledge-unit agents. The plugin provides `setup` for installation and `agent-author` for composing agents and skills. Project files live under `template/` and optional Codex files under `template-codex/`, and the Claude PR review and Dependabot files under `template-github/`.
 
 > **Base environment: Orca + Superpowers + TeamAgent Harness**
 >
@@ -213,9 +213,9 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 
 Open Claude Code at the root of the target project and run `/orca-teamagent-harness-kit:setup`. The skill runs in nine steps.
 
-1. **Environment check**: git, Orca, Node, superpowers, the DAG swimlane and waterfall diagram skills, Codex, and existing instruction files (`AGENTS.md`, `CLAUDE.md`).
-2. **Five questions**: whether to use Codex, which commands need user approval, the permission mode of the coordinator terminal, the PM's model and effort (default fable/xhigh), and which plugins and skills stay enabled for the coordinator.
-3. **Install**: skips files with identical content. For existing files that differ, shows a diff and overwrites only the approved ones.
+1. **Environment check**: git, Orca, Node, superpowers, the DAG swimlane and waterfall diagram skills, Codex, a GitHub remote, and existing instruction files (`AGENTS.md`, `CLAUDE.md`).
+2. **Seven questions**: whether to use Codex, which commands need user approval, the permission mode of the coordinator terminal, the PM's model and effort (default fable/xhigh), whether to install the Claude PR review, whether to install Dependabot (weekly GitHub Actions updates), and which plugins and skills stay enabled for the coordinator.
+3. **Install**: skips files with identical content. For existing files that differ, shows a diff and overwrites only the approved ones. If the PR review was chosen, checks the GitHub side (`gh` login, the `CLAUDE_CODE_OAUTH_TOKEN` secret, the Claude GitHub app) and helps with each missing step after the user confirms. The token is handled only in the user's own terminal.
 4. **Generate settings**: updates the allowlist `.claude/coordinator.keep.json` and generates the coordinator settings file.
 5. **Verify**: runs the installed self-tests and the model assignment table check.
 6. **Foundation design**: runs the project's verification commands and records only the passing ones in the instructions, then sets forbidden commands (`permissions.deny`), document routing, and a token baseline.
@@ -296,6 +296,8 @@ docs/
   harness/                       model table, agent roster, changelog, harness templates
     templates/product-docs/      12 live-document forms
 .agents/skills/                  pointers for Codex (only when Codex is selected)
+.github/workflows/claude-code-review.yml, review-prompt.md, prompt-audit-prompt.md   Claude PR review (only when chosen)
+.github/dependabot.yml           weekly GitHub Actions updates (only when chosen)
 ```
 
 After installing the plugin, run `/orca-teamagent-harness-kit:agent-toggle` in the target project to open the agent toggles and live agent chart. [Skill guide](skills/agent-toggle/SKILL.md)

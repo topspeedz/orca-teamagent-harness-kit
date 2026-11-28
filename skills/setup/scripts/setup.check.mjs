@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { applyInstall, inspect, mergeGitignore, migrateRouting, planInstall, ROUTING } from './setup.mjs';
+import { applyInstall, githubRepo, githubStatus, inspect, mergeGitignore, migrateRouting, planInstall, ROUTING } from './setup.mjs';
 import { lookup, parseTable } from '../../../template/.claude/scripts/model-selection.mjs';
 import { applyChoices } from './model-table.mjs';
 
@@ -841,6 +841,103 @@ test('routing V-2: a hand migration in other words gets no proposal and no write
   // the ask rule beside a rule that still lets the front desk act alone is not a migration
   const mixed = withProject(HAND_AGENTS.replace(ASK_ROW, ASK_ROW + '\n| 문서 오타 | 창구가 바로 고친다. |'));
   assert.deepEqual(migrateRouting(AGENTS, mixed, ROUTING[AGENTS]).proposals.map((x) => x.state), ['modified']);
+});
+
+const realGithub = fileURLToPath(new URL('../../../template-github', import.meta.url));
+const GH_REVIEW = ['.github/workflows/claude-code-review.yml', '.github/review-prompt.md', '.github/prompt-audit-prompt.md'];
+const GH_DEPENDABOT = '.github/dependabot.yml';
+
+test('PR review and Dependabot install only when answered yes; an older answers file installs neither', () => {
+  for (const answers of [{}, { prReview: false, dependabot: false }]) {
+    const r = install(target(`github none ${Object.keys(answers).length}`), answers);
+    assert.ok(!r.written.some((p) => p.startsWith('.github/')), JSON.stringify(answers));
+  }
+  const t = target('github both');
+  const r = install(t, { prReview: true, dependabot: true });
+  assert.deepEqual(r.written.filter((p) => p.startsWith('.github/')).sort(), [...GH_REVIEW, GH_DEPENDABOT].sort());
+  for (const f of [...GH_REVIEW, GH_DEPENDABOT]) assert.equal(read(t, f), read(realGithub, f));
+  assert.deepEqual(r.notices, []);
+  const again = install(t, { prReview: true, dependabot: true });
+  assert.deepEqual(again.written, []);
+  for (const f of [...GH_REVIEW, GH_DEPENDABOT]) assert.ok(again.skipped.some((s) => s.to === f && s.reason === '같은 내용'), f);
+  const only = install(target('github dependabot only'), { dependabot: true });
+  assert.deepEqual(only.written.filter((p) => p.startsWith('.github/')), [GH_DEPENDABOT]);
+});
+
+test('an existing different dependabot.yml or workflow is a conflict, left as is, never merged', () => {
+  const t = target('github existing');
+  const mine = 'version: 2\nupdates:\n  - package-ecosystem: "npm"\n    directory: "/"\n    schedule:\n      interval: "daily"\n';
+  put(t, GH_DEPENDABOT, mine);
+  put(t, '.github/workflows/claude-code-review.yml', 'name: mine\n');
+  put(t, '.github/workflows/ci.yml', 'name: ci\n');
+  const r = install(t, { prReview: true, dependabot: true });
+  assert.deepEqual([...r.conflicts].sort(), [GH_DEPENDABOT, '.github/workflows/claude-code-review.yml']);
+  assert.equal(read(t, GH_DEPENDABOT), mine);
+  assert.equal(read(t, '.github/workflows/claude-code-review.yml'), 'name: mine\n');
+  assert.equal(read(t, '.github/workflows/ci.yml'), 'name: ci\n');
+  assert.ok(r.notices.some((x) => x.includes('dependabot.yml') && x.includes('github-actions')));
+  const ok = install(t, { prReview: true, dependabot: true }, {}, [GH_DEPENDABOT]);
+  assert.equal(read(t, GH_DEPENDABOT), read(realGithub, GH_DEPENDABOT));
+  assert.deepEqual(ok.conflicts, ['.github/workflows/claude-code-review.yml']);
+});
+
+test('no GitHub remote: the files still install when chosen, with a notice', () => {
+  const r = install(target('github no remote'), { prReview: true }, { githubRemote: false });
+  assert.ok(r.written.includes(GH_REVIEW[0]));
+  assert.ok(r.notices.some((x) => x.includes('GitHub 원격')));
+  assert.deepEqual(install(target('github no remote, not chosen'), {}, { githubRemote: false }).notices, []);
+});
+
+test('githubRepo reads owner/name from https and ssh origins only on github.com', () => {
+  assert.equal(githubRepo('https://github.com/o/r.git'), 'o/r');
+  assert.equal(githubRepo('git@github.com:o/r.git'), 'o/r');
+  assert.equal(githubRepo('https://github.com/o/r'), 'o/r');
+  assert.equal(githubRepo('https://gitlab.com/o/r.git'), null);
+  assert.equal(githubRepo(null), null);
+});
+
+test('githubStatus checks only what a user token can and never returns a secret value', () => {
+  const TOKEN = 'sk-ant-oat01-SECRETVALUE';
+  const fake = (answers) => ({
+    exists: () => false,
+    run: (cmd, args) => {
+      const key = `${cmd} ${args.filter((a) => !['t', 'o/r', '--repo'].includes(a)).join(' ')}`.trim();
+      if (!(key in answers)) throw new Error(`unexpected ${key}`);
+      if (answers[key] instanceof Error) throw answers[key];
+      return answers[key];
+    },
+  });
+  const git = { 'git -C remote get-url origin': 'https://github.com/o/r.git\n' };
+  const ok = { ...git, 'gh --version': 'gh 2.96.0', 'gh auth status': `Token: ${TOKEN}` };
+  const no = new Error('no');
+  assert.deepEqual(githubStatus('t', fake({ ...git, 'gh --version': no })), { gh: false, login: false, repo: 'o/r', permission: null, secret: null, app: null, files: Object.fromEntries([...GH_REVIEW, GH_DEPENDABOT].map((f) => [f, false])) });
+  assert.equal(githubStatus('t', fake({ ...git, 'gh --version': 'gh', 'gh auth status': no })).login, false);
+  const noRemote = githubStatus('t', fake({ 'git -C remote get-url origin': no, 'gh --version': 'gh', 'gh auth status': 'ok' }));
+  assert.deepEqual([noRemote.login, noRemote.repo, noRemote.secret], [true, null, null]);
+  const write = githubStatus('t', fake({ ...ok, 'gh repo view --json viewerPermission': '{"viewerPermission":"WRITE"}' }));
+  assert.deepEqual([write.permission, write.secret], ['WRITE', null]);
+  for (const [list, want] of [['[{"name":"CLAUDE_CODE_OAUTH_TOKEN"}]', true], ['[{"name":"OTHER"}]', false], [no, null]]) {
+    const s = githubStatus('t', fake({ ...ok, 'gh repo view --json viewerPermission': '{"viewerPermission":"ADMIN"}', 'gh secret list --json name': list }));
+    assert.deepEqual([s.permission, s.secret, s.app], ['ADMIN', want, null]);
+    assert.ok(!JSON.stringify(s).includes(TOKEN));
+  }
+});
+
+test('template-github: pinned action, alias models, prompts and the kit files they name exist', () => {
+  const wf = read(realGithub, GH_REVIEW[0]);
+  const uses = [...wf.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+  assert.ok(uses.some((u) => u.startsWith('anthropics/claude-code-action@')));
+  for (const u of uses.filter((x) => x.startsWith('anthropics/'))) assert.match(u, /@[0-9a-f]{40}$/, u);
+  const models = [...wf.matchAll(/\)\s*model=(\S+)\s*;;/g)].map((m) => m[1]);
+  assert.deepEqual(models, ['fable', 'sonnet', 'opus']);
+  for (const f of GH_REVIEW.slice(1)) assert.ok(wf.includes(f), f);
+  const prompt = read(realGithub, GH_REVIEW[1]);
+  for (const ref of ['.claude/skills/change-review/SKILL.md', 'docs/harness/verification.md', '.claude/agents/verifier.md']) {
+    assert.ok(prompt.includes(ref), ref);
+    assert.ok(existsSync(join(realTemplate, ref)), ref);
+  }
+  assert.match(read(realGithub, GH_DEPENDABOT), /package-ecosystem: "github-actions"/);
+  for (const f of [...GH_REVIEW, GH_DEPENDABOT]) assert.doesNotMatch(read(realGithub, f), /Shopify|DRLOMILOMI|PR #\d/, f);
 });
 
 console.log(`setup.check: ${n} passed`);
