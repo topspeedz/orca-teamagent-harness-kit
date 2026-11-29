@@ -8,14 +8,15 @@ const validVersion = v => /^v[1-9]\d*$/.test(v);
 const required = (value, message) => { if (!value) throw new Error(message); };
 
 // A QA-only plan may run on the user's recorded standing approval. A making Task or a fix round needs a fresh reply.
-export const QA_UNITS = { verifier: ['장부 정리', '끝 검증', '재검', '보안·돈이 걸린 변경 리뷰'], 'product-manager': ['QA 결함 등록'], 'harness-engineer': ['회고'] };
+// verifier is assigned only in a QA phase, so every unit a project gives it is QA work (null = any unit).
+export const QA_UNITS = { verifier: null, 'product-manager': ['QA 결함 등록'], 'harness-engineer': ['회고'] };
 export function standingResponse(record, drawing, settingsText) {
   const need = reason => new Error('사용자 승인 필요: ' + reason);
   let standing;
   try { standing = JSON.parse(settingsText ?? 'null')?.standing; } catch { throw need('QA 설정 파일을 읽을 수 없음'); }
   if (typeof standing?.response !== 'string' || !standing.response.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(standing.date ?? '')) throw need('상시 승인 기록(원문과 날짜)이 없음');
   for (const [id, t] of Object.entries(record.tasks)) {
-    if (!Object.hasOwn(QA_UNITS, t.agent) || !QA_UNITS[t.agent].includes(t.unit)) throw need(`${id} (${t.agent}, ${t.unit})는 QA 작업 단위가 아님`);
+    if (!Object.hasOwn(QA_UNITS, t.agent) || QA_UNITS[t.agent]?.includes(t.unit) === false) throw need(`${id} (${t.agent}, ${t.unit})는 QA 작업 단위가 아님`);
   }
   if ((drawing.rounds ?? []).some(r => [r.fix ?? []].flat().length)) throw need('수정 회차가 있는 계획');
   return `상시 승인(${standing.date}): ${standing.response.trim()}`;
