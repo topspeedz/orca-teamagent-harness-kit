@@ -98,7 +98,7 @@ test('product drafts use the installed forms and preserve project documents on r
   const page = spawnSync(process.execPath, ['.claude/scripts/model-table.mjs', 'page', '--table', tablePath, '--recommend', 'recommend.json', '--out', 'page.html'], { cwd: t, encoding: 'utf8' });
   assert.equal(page.status, 0, page.stderr);
   const data = JSON.parse(read(t, 'page.html').match(/const DATA = (.*);/)[1]);
-  assert.deepEqual(data.rows.filter(r => r.agent === 'product-manager').map(r => r.unit), ['기획', '완료 처리']);
+  assert.deepEqual(data.rows.filter(r => r.agent === 'product-manager').map(r => r.unit), ['기획', '완료 처리', 'QA 결함 등록']);
   assert.equal(new Set(Object.values(forms)).size, 12);
   assert.equal(forms['docs/05-api/draft.md'], 'contract.md');
   assert.equal(forms['docs/06-database/draft.md'], 'contract.md');
@@ -320,7 +320,7 @@ test('the PM 기획 row resolves exactly, fable/xhigh unless answers.pm says oth
       const { rows } = parseTable(table);
       const r = lookup(rows, 'product-manager', '기획');
       assert.deepEqual([r.matched, r.runtime, r.model, r.effort], ['exact', 'claude', model, effort]);
-      assert.equal(rows.filter(r => r.agent === 'product-manager').length, 2);
+      assert.equal(rows.filter(r => r.agent === 'product-manager').length, 3);
       const changed = applyChoices(table, [{ agent: 'product-manager', unit: '기획', model: 'opus', effort: 'high' }]);
       assert.equal(changed, table.replace(`| 기획 | claude | ${model} | ${effort} |`, '| 기획 | claude | opus | high |'));
     }
