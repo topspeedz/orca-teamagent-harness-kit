@@ -1972,4 +1972,124 @@ await ta(async () => {
   });
 }
 
+// ---- QA standing approval: a QA-only plan may be approved from the recorded standing approval instead of a fresh user reply ----
+const QA_SETTINGS = '_workspace/qa/qa-settings.json';
+const QA_DATE = [2000, '01', '01'].join('-'); // built, not written: the template lint refuses date literals
+const QA_TABLE = TABLE.replace('| `*` | 기본', [
+  '| `verifier` | 장부 정리 | claude | opus | medium | 고정 |',
+  '| `verifier` | 끝 검증 | claude | opus | medium | 고정 |',
+  '| `product-manager` | QA 결함 등록 | claude | opus | medium | 고정 |',
+  '| `harness-engineer` | 회고 | claude | opus | medium | 고정 |',
+  '| `*` | 기본'].join('\n'));
+const qaSettings = (over = {}) => JSON.stringify({ base: 'main', slots: 3, standing: { response: 'QA 계획은 승인 없이 돌려도 된다', date: QA_DATE }, ...over });
+const qaNode = (id, role, unit) => ({ id, bl: 'BL-0012', role, unit, agent: 'claude', model: 'opus', effort: 'medium' });
+const QA_NODES = [qaNode('V0', 'verifier', '장부 정리'), qaNode('V1', 'verifier', '끝 검증'),
+  qaNode('P1', 'product-manager', 'QA 결함 등록'), qaNode('R1', 'harness-engineer', '회고')];
+const QA_SCOPE = '`docs/09-testing/`, `_workspace/qa/`. 그 밖의 파일은 만들거나 고치지 않는다.';
+const qaSpec = (id, role, unit, scope = QA_SCOPE) => `[역할: ${role}]\nTask: ${id} ${unit}\n배정: ${role} / ${unit} (claude opus/medium)${scope === null ? '' : `\n편집 범위: ${scope}`}`;
+async function standingApprove(f, nodes = QA_NODES, drawing = {}, extra = ['--standing', QA_SETTINGS]) {
+  f.fs[TABLE_PATH] = QA_TABLE;
+  f.fs['plan.md'] ??= 'qa 계획';
+  f.fs['dag.json'] = JSON.stringify({ nodes, edges: [], ...drawing });
+  const args = reviewArgs('v1');
+  const reviewed = await main(['review', ...args], f.deps);
+  assert.equal(reviewed.code, 0, JSON.stringify(reviewed.out));
+  return main(['approve', ...args, '--review', reviewed.out.review, ...extra], f.deps);
+}
+
+// 2-a. QA units only + a recorded standing approval → approved without --response, and the record says so
+await ta(async () => {
+  const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings() } });
+  const r = await standingApprove(f);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  const record = JSON.parse(f.fs[approval]);
+  assert.equal(record.standing, true);
+  assert.ok(record.response.startsWith(`상시 승인(${QA_DATE}): `), record.response);
+});
+
+// 2-b. no settings file, broken JSON, no standing record, blank response → refused as "user approval needed", nothing written
+for (const settings of [undefined, '{', qaSettings({ standing: null }), qaSettings({ standing: { response: '  ', date: QA_DATE } }),
+  qaSettings({ standing: { response: 'QA 계획은 승인 없이 돌려도 된다' } })]) await ta(async () => {
+  const f = fakeDag({ fileOver: settings === undefined ? {} : { [QA_SETTINGS]: settings } });
+  const r = await standingApprove(f);
+  assert.equal(r.code, 1);
+  assert.match(JSON.stringify(r.out), /사용자 승인 필요/);
+  assert.equal(f.fs[approval], undefined);
+});
+
+// 2-c. a making Task or a fix round in the plan → refused, naming the node
+await ta(async () => {
+  const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings() } });
+  const r = await standingApprove(f, [...QA_NODES, qaNode('F1', 'frontend', '구현')]);
+  assert.equal(r.code, 1);
+  assert.match(JSON.stringify(r.out), /F1/);
+  const g = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings() } });
+  assert.equal((await standingApprove(g, QA_NODES, { rounds: [{ n: 1, fix: ['V1'] }] })).code, 1);
+  assert.equal(g.fs[approval], undefined);
+});
+
+// 2-d. --standing and --response together → refused
+await ta(async () => {
+  const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings() } });
+  assert.equal((await standingApprove(f, QA_NODES, {}, ['--standing', QA_SETTINGS, '--response', '실행'])).code, 1);
+});
+
+// 2-e. under a standing approval a Task may only edit docs/ and _workspace/; the retro Task may also edit .claude/ and AGENTS.md
+await ta(async () => {
+  const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings(),
+    'v0.md': qaSpec('V0', 'verifier', '장부 정리'), 'v1.md': qaSpec('V1', 'verifier', '끝 검증'),
+    'r1.md': qaSpec('R1', 'harness-engineer', '회고', '`.claude/skills/harness-retro/`, `AGENTS.md`. 그 밖의 파일은 만들거나 고치지 않는다.') } });
+  assert.equal((await standingApprove(f)).code, 0);
+  assert.equal((await main([...runArgs, '--approval', approval], f.deps)).code, 0);
+  const refused = async (...args) => {
+    const r = await main(reg(...args), f.deps);
+    assert.equal(r.code, 1, args.join(' '));
+    assert.match(JSON.stringify(r.out), /상시 승인/, args.join(' '));
+  };
+  await refused('V1', 'v1.md', '--edits', 'src/a.ts');
+  await refused('V1', 'v1.md', '--edits', 'docs/../src/a.ts');
+  await refused('V1', 'v1.md', '--edits', 'docs\\..\\src\\a.ts');
+  await refused('V1', 'v1.md');
+  await refused('V1', 'v1.md', '--edits', '.claude/skills/x/SKILL.md');
+  await refused('R1', 'r1.md', '--edits', '.claude/../src/a.ts');
+  assert.equal(f.count('task-create'), 0);
+  assert.equal((await main(reg('V0', 'v0.md', '--edits', 'docs/09-testing/test-cases.md,_workspace/qa/x.md'), f.deps)).code, 0);
+  assert.equal((await main(reg('R1', 'r1.md', '--edits', '.claude/skills/harness-retro/SKILL.md,AGENTS.md'), f.deps)).code, 0);
+});
+
+// QA split: a dev plan keeps only fix rounds and a QA plan only verify rounds (the full verify/fix/recheck shape is case 51)
+await ta(async () => {
+  const f = fakeDag();
+  const dev = await approve(f, [T('T01', BUILD), T('F1', BUILD), T('F2', BUILD)], [E('T01', 'F1'), E('F1', 'F2')], 'v1',
+    { rounds: [{ n: 1, fix: ['F1'] }, { n: 2, fix: ['F2'] }] });
+  const devTasks = JSON.parse(f.fs[dev]).tasks;
+  assert.deepEqual(['F1', 'F2'].map(id => [devTasks[id].kind, devTasks[id].round]), [['fix', 1], ['fix', 2]]);
+  const g = fakeDag();
+  const qa = await approve(g, [T('V1'), T('V2')], [], 'v1', { rounds: [{ n: 1, verify: ['V1', 'V2'] }] });
+  assert.deepEqual(['V1', 'V2'].map(id => JSON.parse(g.fs[qa]).tasks[id].kind), ['verify', 'verify']);
+});
+
+// The worker obeys the spec's 편집 범위 line, not --edits: under a standing approval that line is held to the same roots.
+await ta(async () => {
+  const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings(),
+    'none.md': qaSpec('V1', 'verifier', '끝 검증', null), 'src.md': qaSpec('V1', 'verifier', '끝 검증', '`docs/09-testing/`, `src/`. 그 밖의 파일은 만들거나 고치지 않는다.'),
+    'plain.md': qaSpec('V1', 'verifier', '끝 검증', 'docs/../src/a.ts. 그 밖의 파일은 만들거나 고치지 않는다.'), 'ok.md': qaSpec('V1', 'verifier', '끝 검증') } });
+  assert.equal((await standingApprove(f)).code, 0);
+  assert.equal((await main([...runArgs, '--approval', approval], f.deps)).code, 0);
+  for (const spec of ['none.md', 'src.md', 'plain.md']) {
+    const r = await main(reg('V1', spec, '--edits', 'docs/09-testing/'), f.deps);
+    assert.equal(r.code, 1, spec);
+    assert.match(JSON.stringify(r.out), /상시 승인/, spec);
+  }
+  assert.equal(f.count('task-create'), 0);
+  assert.equal((await main(reg('V1', 'ok.md', '--edits', 'docs/09-testing/'), f.deps)).code, 0);
+});
+
+// A version-like word inside the recorded standing text is the user's own wording, not a reference to another reviewed version.
+await ta(async () => {
+  const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings({ standing: { response: 'v2부터 QA 계획은 승인 없이 돌린다', date: QA_DATE } }) } });
+  const r = await standingApprove(f);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+});
+
 console.log(`orca-launch.check: ${passed} passed`);

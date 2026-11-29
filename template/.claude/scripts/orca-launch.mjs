@@ -1,6 +1,7 @@
 // Before execution approval, the front desk uses the current model table.
 //   node .claude/scripts/orca-launch.mjs review --version v1 --plan <plan.md> --dag <dag.json>
 //   node .claude/scripts/orca-launch.mjs approve --version v1 --plan <plan.md> --dag <dag.json> --review <reviewed hash> --response <user's reply>
+//   node .claude/scripts/orca-launch.mjs approve --version v1 --plan <plan.md> --dag <dag.json> --review <reviewed hash> --standing _workspace/qa/qa-settings.json   (QA-only plan: the recorded standing approval stands in for the reply)
 //   node .claude/scripts/orca-launch.mjs reapprove --map <map> --approval <approved-plan.v2.json> --id <T01>
 //   node .claude/scripts/orca-launch.mjs assessment-context --approval <file> --id <Task> --spec-file <authored spec>
 //   node .claude/scripts/orca-launch.mjs worker --agent <a> --unit <u> --spec-file <p> --bracket <BL-0012|phase> --does <하는 일> [--run <id>] [--task <id>] [--override-reason <원문>] [--assessment <json>]   (outside an execution Run; --assessment required on a formula row)
@@ -26,13 +27,13 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, realpathSync, renameSync, linkSync, unlinkSync, rmdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join, basename, dirname, resolve } from 'node:path';
+import { join, basename, dirname, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { TABLE_PATH, parseTable, matchRow, lookup, choices, isFixed } from './model-selection.mjs';
 import { assessRouting } from './model-routing.mjs';
 import { SETTINGS_PATH, KEEP_PATH, unclassified, readInventory } from './coordinator-settings.mjs';
-import { reviewPlan, approvePlan, loadApproval } from './orca-launch-approval.mjs';
+import { reviewPlan, approvePlan, loadApproval, standingResponse } from './orca-launch-approval.mjs';
 import { readLedger, fixAllowed, currentRound, parseDefects, addDefects, addSnapshot } from './defect-ledger.mjs';
 import { judge } from './report-check.mjs';
 import { take as takeTree, defaultGit } from './tree-snapshot.mjs';
@@ -115,7 +116,7 @@ export function coordinatorCommand({ model, effort, settingsPath, permissionMode
 const OPTIONS = Object.fromEntries([
   ...['agent', 'unit', 'spec-file', 'bracket', 'does', 'run', 'task', 'override-reason', 'phase', 'backlog',
     'map', 'id', 'deps', 'cause', 'question', 'resolution', 'edits', 'resource', 'slots', 'reason',
-    'version', 'plan', 'dag', 'review', 'response', 'approval', 'legacy-map', 'assessment',
+    'version', 'plan', 'dag', 'review', 'response', 'standing', 'approval', 'legacy-map', 'assessment',
     'inbox', 'state', 'timeout-ms', 'dispatch', 'report', 'ledger', 'expect', 'outcome', 'round-cap'].map((k) => [k, { type: 'string' }]),
   ...['retry', 'once', 'last'].map((k) => [k, { type: 'boolean' }]),
 ]);
@@ -270,6 +271,10 @@ async function execute(cmd, o, deps) {
         if (!fixed) continue;
       }
       if (['runtime','model','effort'].some(k => a[k] !== row[k])) throw new Error(`${id} 배정과 모델 표 불일치`);
+    }
+    if (cmd === 'approve' && o.standing !== undefined) {
+      if (o.response !== undefined) throw new Error('--standing과 --response는 함께 쓸 수 없음');
+      o.response = standingResponse(record, JSON.parse(io.read(o.dag)), io.optional(o.standing));
     }
     if (cmd === 'approve') return { code: 0, out: approvePlan(o, record, io) };
     return { code: 0, out: { version: record.version, review: record.review } };
@@ -523,6 +528,18 @@ async function execute(cmd, o, deps) {
     const row = approval.tasks[o.id], reason = o['override-reason'] ?? null;
     checkedSpec(deps.read(o['spec-file']), o.id, row, reason);
     if (o.deps !== undefined && JSON.stringify(csv(o.deps).sort()) !== JSON.stringify(row.deps)) return fail('승인 DAG 의존과 다름');
+    if (approval.standing) {
+      // No user looked at this plan: nothing outside the documents and run folders, and harness files only for the retro.
+      const roots = ['docs/', '_workspace/', ...(row.agent === 'harness-engineer' ? ['.claude/', 'AGENTS.md'] : [])];
+      const inside = list => list.length > 0 && list.map(p => posix.normalize(p.replaceAll('\\', '/')))
+        .every(p => roots.some(r => (r.endsWith('/') ? p.startsWith(r) : p === r)));
+      if (!inside(csv(o.edits))) return fail(`상시 승인으로 뜬 Run의 편집 범위는 ${roots.join(', ')} 안이어야 함: ${o.edits ?? '(없음)'}`);
+      // The worker obeys the spec's own line, so that line is held to the same roots as --edits.
+      const line = /^편집 범위:[ \t]*(.*)$/m.exec(deps.read(o['spec-file']))?.[1] ?? '';
+      const ticked = [...line.matchAll(/`([^`]+)`/g)].map(m => m[1]);
+      const named = ticked.length ? ticked : csv(line.split(/\.(?:\s|$)/)[0]);
+      if (!inside(named)) return fail(`상시 승인으로 뜬 Run의 spec은 편집 범위가 ${roots.join(', ')} 안이어야 함: ${line || '(편집 범위 줄 없음)'}`);
+    }
     if (old) return { code: 0, out: { id: o.id, orca: old.orca, existing: true } };
     const result = registerTask(m, o.id, approval, o['spec-file'], reason, csv(o.edits), csv(o.resource));
     m.tasks[o.id] = result.entry;
