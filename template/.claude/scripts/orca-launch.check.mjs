@@ -2127,6 +2127,19 @@ await ta(async () => {
   assert.equal((await main(reg('V1', 'ok.md', '--edits', 'docs/09-testing/'), f.deps)).code, 0);
 });
 
+// A bare path next to backticked ones is held to the roots too; Korean joiners between backticked paths are not paths.
+for (const [scope, code] of [
+  ['`docs/09-testing/`, lib/admin/apply/x.ts. 그 밖의 파일은 만들거나 고치지 않는다.', 1],
+  ['`docs/09-testing/` src/a.ts. 그 밖의 파일은 만들거나 고치지 않는다.', 1],
+  ['`docs/09-testing/`와 `_workspace/qa/`. 그 밖의 파일은 만들거나 고치지 않는다.', 0],
+]) await ta(async () => {
+  const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings(), 'mix.md': qaSpec('V1', 'verifier', '끝 검증', scope) } });
+  assert.equal((await standingApprove(f)).code, 0);
+  assert.equal((await main([...runArgs, '--approval', approval], f.deps)).code, 0);
+  const r = await main(reg('V1', 'mix.md', '--edits', 'docs/09-testing/'), f.deps);
+  assert.equal(r.code, code, scope + ' ' + JSON.stringify(r.out));
+});
+
 // A version-like word inside the recorded standing text is the user's own wording, not a reference to another reviewed version.
 await ta(async () => {
   const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings({ standing: { response: 'v2부터 QA 계획은 승인 없이 돌린다', date: QA_DATE } }) } });

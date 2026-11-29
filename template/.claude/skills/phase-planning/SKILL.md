@@ -100,11 +100,11 @@ QA phase의 계획은 QA 워크트리에서 쓴다. 입력은 범위(지난 QA�
 | 2 | 영역별 검증. 영역이 둘 이상이면 횡단 검증 하나를 더 둔다 | `verifier` / 끝 검증. 보안이나 돈이 걸린 변경이 있는 영역은 보안·돈이 걸린 변경 리뷰 | `_workspace/qa/<phase>/<Task ID>/` |
 | 3 | 혼자 써야 하는 자원을 쓰는 검증 하나(있을 때), 그 뒤 성능 측정(있을 때) | `verifier` / 끝 검증 | `_workspace/qa/<phase>/<Task ID>/` |
 | 4 | 전체 테스트 1회 | QA 코디네이터. Task가 아니고 이정표로 그린다 | |
-| 5 | 장부 마감. 검증 리포트의 손 케이스 결과를 장부에 옮긴다 | `verifier` / 장부 정리 | `docs/09-testing/`, `_workspace/qa/<phase>/<Task ID>/` |
+| 5 | 장부 마감. 검증 리포트의 손 케이스 결과를 장부에 옮긴다 | `verifier` / 장부 정리 | `docs/09-testing/`, `docs/10-traceability/`, `_workspace/qa/<phase>/<Task ID>/` |
 | 6 | 결함의 인박스 등록과 QA 기록 | `product-manager` / QA 결함 등록 | `docs/backlog.md`, `docs/09-testing/test-cases.md`의 `## QA 기록`, `_workspace/product/` |
 | 7 | 회고 | `harness-engineer` / 회고 | `.claude/`, `AGENTS.md`, `docs/harness/`, `_workspace/harness/` |
 
-- 수정 Task와 재검 Task를 두지 않는다. `rounds`에는 `verify`만 적는다.
+- 수정 Task와 재검 Task를 두지 않는다. `rounds`에는 `verify`만 적는다. 사용자가 결함 ID로 좁힌 재검 QA만 예외다(`coordinator`의 `references/qa-run.md` §결함 ID로 좁힌 재검).
 - 1번이 끝나야 2번이 시작한다. 정리가 끝난 장부가 검증 범위다. 2번의 영역 검증과 횡단 검증은 같은 때에 돈다. 3번의 자원 단독 검증은 나누지 않고, 성능 측정은 다른 검증이 모두 끝난 뒤에 돈다.
 - 검증 Task끼리 편집 범위가 겹치면 같은 때에 돌지 못한다. 그래서 2번과 3번의 편집 범위는 Task마다 자기 리포트 폴더 하나이고, 장부는 1번과 5번만 고친다.
 - 편집 범위에 제품 코드와 테스트 코드를 넣지 않는다. 상시 승인으로 도는 QA는 `docs/`와 `_workspace/` 밖의 편집 범위를 가진 Task를 등록할 수 없고, 회고만 `.claude/`와 `AGENTS.md`를 더 가질 수 있다.
