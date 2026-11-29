@@ -283,6 +283,18 @@ test('reinstall skips a template file the user edited, exit 0', () => {
   assert.equal(read(t, table), edited);
 });
 
+test('a file brought up to the kit content by hand gets its record refreshed', () => {
+  // after a hand merge the file equals the template while the record still holds the older install's hash;
+  // left stale, the next kit change would call the file a user edit and skip it
+  const t = target('stale record');
+  install(t);
+  const before = JSON.parse(read(t, '.claude/harness-install.json')).files;
+  put(t, '.claude/harness-install.json', JSON.stringify({ files: { ...before, 'AGENTS.md': 'f'.repeat(64) } }));
+  const r = install(t);
+  assert.deepEqual(r.written, []);
+  assert.equal(JSON.parse(read(t, '.claude/harness-install.json')).files['AGENTS.md'], before['AGENTS.md']);
+});
+
 test('second install writes nothing and duplicates nothing', () => {
   const t = target('twice');
   put(t, '.gitignore', 'node_modules/\n');
@@ -380,6 +392,62 @@ test('Codex install and team edits preserve the role and protect local TOML edit
   assert.equal(read(t, custom), '# local\n');
 });
 
+test('a checkout that only changed line endings is not a user edit', () => {
+  // git with core.autocrlf rewrites LF as CRLF on checkout (a new worktree, a clone, a branch switch)
+  const t = target('line endings');
+  put(t, '.claude/coordinator.keep.json', '{}');
+  put(root, 'eol-answers.json', JSON.stringify({ ...ANSWERS, codex: true }));
+  const setup = fileURLToPath(new URL('./setup.mjs', import.meta.url));
+  const cli = () => {
+    const r = spawnSync(process.execPath, [setup, 'install', '--target', t, '--answers', join(root, 'eol-answers.json')], { encoding: 'utf8' });
+    return { code: r.status, out: JSON.parse(r.stdout || '{}'), err: r.stderr };
+  };
+  const first = cli();
+  assert.equal(first.code, 0, first.err);
+  const flipped = [];
+  for (const rel of Object.keys(JSON.parse(read(t, '.claude/harness-install.json')).files)) {
+    const body = read(t, rel);
+    const other = body.includes('\r\n') ? body.replaceAll('\r\n', '\n') : body.replaceAll('\n', '\r\n');
+    if (other !== body) { put(t, rel, other); flipped.push(rel); }
+  }
+  assert.ok(flipped.includes('.claude/scripts/orca-launch.mjs') && flipped.includes('.codex/agents/backend.toml') && flipped.includes('AGENTS.md'));
+  const again = cli();
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual(again.out.conflicts, []);
+  assert.deepEqual(again.out.edited, []);
+  assert.deepEqual(again.out.written, []);
+  assert.deepEqual(again.out.skipped.filter((x) => x.reason === '사용자가 고침'), []);
+  // a real edit on top of the flipped endings is still the user's
+  put(t, 'AGENTS.md', read(t, 'AGENTS.md') + 'project line\r\n');
+  assert.deepEqual(cli().out.skipped.filter((x) => x.reason === '사용자가 고침'), [{ to: 'AGENTS.md', reason: '사용자가 고침' }]);
+});
+
+test('the backlog, its archive and the harness changelog are seeded once and never offered for overwrite', () => {
+  // the real template: these three files hold the project's backlog and history once the project has used them
+  const t = target('project records');
+  put(t, '.claude/coordinator.keep.json', '{}');
+  put(root, 'records-answers.json', JSON.stringify(ANSWERS));
+  const setup = fileURLToPath(new URL('./setup.mjs', import.meta.url));
+  const cli = (...more) => {
+    const r = spawnSync(process.execPath, [setup, 'install', '--target', t, '--answers', join(root, 'records-answers.json'), ...more], { encoding: 'utf8' });
+    return { code: r.status, out: JSON.parse(r.stdout || '{}'), err: r.stderr };
+  };
+  assert.equal(cli().code, 0);
+  const mine = { 'docs/backlog.md': '# Backlog\n\n| BL-0412 | 프로젝트 항목 |\n', 'docs/backlog-archive.md': '# 보관\n\n| BL-0001 | 끝난 항목 |\n', 'docs/harness/changelog.md': '# 하네스 변경 이력\n\n| 프로젝트 줄 |\n' };
+  for (const [rel, body] of Object.entries(mine)) put(t, rel, body);
+  // with a record (edited since install) and without one (installed before records existed)
+  const files = JSON.parse(read(t, '.claude/harness-install.json')).files;
+  assert.ok(files['docs/backlog.md']);
+  delete files['docs/backlog.md'];
+  put(t, '.claude/harness-install.json', JSON.stringify({ files }));
+  const again = cli();
+  assert.equal(again.code, 0, JSON.stringify(again.out.conflicts));
+  assert.deepEqual(again.out.edited, []);
+  const forced = cli('--approve', Object.keys(mine).join(','));
+  assert.deepEqual(forced.out.written, []);
+  for (const [rel, body] of Object.entries(mine)) assert.equal(read(t, rel), body);
+});
+
 const SETUP = fileURLToPath(new URL('./setup.mjs', import.meta.url));
 const hash = (body) => createHash('sha256').update(body).digest('hex');
 const record = (t) => JSON.parse(read(t, '.claude/harness-install.json')).files;
@@ -472,6 +540,29 @@ test('an edited file whose kit content changed is listed in edited and left unto
   assert.ok(r.skipped.some((s) => s.to === 'AGENTS.md' && s.reason === '사용자가 고침'));
   assert.deepEqual(r.conflicts, []);
   assert.deepEqual(r.written, []);
+});
+
+test('--merged records that a project file already carries the kit change: no longer listed, never overwritten', () => {
+  const merged = (t, paths) => applyInstall(planInstall(tpl, codex, t, ANSWERS, INS, { merged: paths }), { approve: [] });
+  // an edited file the kit changed since: listed until the project says it moved the change in by hand
+  const t = editedOlder('merged edited');
+  const mine = '# 0.5.1 지침\n프로젝트가 고친 줄\n키트의 바뀐 부분을 손으로 옮김\n';
+  put(t, 'AGENTS.md', mine);
+  assert.deepEqual(install(t).edited, ['AGENTS.md']);
+  const r = merged(t, ['AGENTS.md']);
+  assert.deepEqual([r.edited, r.conflicts, r.written], [[], [], []]);
+  assert.equal(read(t, 'AGENTS.md'), mine);
+  assert.equal(record(t)['AGENTS.md'], hash('# 공통 지침\n'));
+  const later = install(t);
+  assert.deepEqual([later.edited, later.conflicts], [[], []]);
+  assert.ok(later.skipped.some((s) => s.to === 'AGENTS.md' && s.reason === '사용자가 고침'));
+  // a file with no record is a conflict on every run until it is marked the same way
+  const u = target('merged unrecorded');
+  put(u, 'CLAUDE.md', '# 프로젝트가 쓴 지침\n');
+  assert.deepEqual(install(u).conflicts, ['CLAUDE.md']);
+  assert.deepEqual(merged(u, ['CLAUDE.md']).conflicts, []);
+  assert.deepEqual(install(u).conflicts, []);
+  assert.equal(read(u, 'CLAUDE.md'), '# 프로젝트가 쓴 지침\n');
 });
 
 test('an approved edited file is overwritten with the kit content', () => {
@@ -639,7 +730,7 @@ for (const [eolName, eol] of [['LF', lf], ['CRLF', crlf]]) {
         oldKit[rel] = eol(toOld(rel));
         put(t, rel, eol(withProject(toOld(rel))));
       }
-      const files = record(t);
+      const files = JSON.parse(read(t, '.claude/harness-install.json')).files;
       for (const rel of ROUTE_FILES) if (recorded) files[rel] = hash(oldKit[rel]); else delete files[rel];
       put(t, '.claude/harness-install.json', JSON.stringify({ files }));
       const r = routeInstall(t);

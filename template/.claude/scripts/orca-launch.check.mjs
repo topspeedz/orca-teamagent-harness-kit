@@ -2029,6 +2029,26 @@ await ta(async () => {
   assert.ok(record.response.startsWith(`상시 승인(${QA_DATE}): `), record.response);
 });
 
+// 2-a2. a verification unit the project added to verifier is QA work too; another agent's unit outside the list is not
+await ta(async () => {
+  const withUnit = (f) => { f.fs[TABLE_PATH] = QA_TABLE.replace('| `*` | 기본', '| `verifier` | 디자인 리뷰 | claude | opus | medium | 고정 |\n| `product-manager` | 기획 | claude | opus | medium | 고정 |\n| `*` | 기본'); };
+  const run = async (nodes) => {
+    const f = fakeDag({ fileOver: { [QA_SETTINGS]: qaSettings() } });
+    f.fs['plan.md'] = 'qa 계획';
+    f.fs['dag.json'] = JSON.stringify({ nodes, edges: [] });
+    withUnit(f);
+    const args = reviewArgs('v1');
+    const reviewed = await main(['review', ...args], f.deps);
+    assert.equal(reviewed.code, 0, JSON.stringify(reviewed.out));
+    return main(['approve', ...args, '--review', reviewed.out.review, '--standing', QA_SETTINGS], f.deps);
+  };
+  const ok = await run([...QA_NODES, qaNode('V2', 'verifier', '디자인 리뷰')]);
+  assert.equal(ok.code, 0, JSON.stringify(ok.out));
+  const no = await run([...QA_NODES, qaNode('P2', 'product-manager', '기획')]);
+  assert.equal(no.code, 1);
+  assert.match(JSON.stringify(no.out), /P2/);
+});
+
 // 2-b. no settings file, broken JSON, no standing record, blank response → refused as "user approval needed", nothing written
 for (const settings of [undefined, '{', qaSettings({ standing: null }), qaSettings({ standing: { response: '  ', date: QA_DATE } }),
   qaSettings({ standing: { response: 'QA 계획은 승인 없이 돌려도 된다' } })]) await ta(async () => {
