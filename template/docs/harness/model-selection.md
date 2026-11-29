@@ -53,7 +53,7 @@ Claude의 모든 model/effort 조합을 Codex 값으로 바꾼다. 형식 검사
 | 에이전트 | 작업 단위 | 런타임 | model | effort | 메모 |
 | --- | --- | --- | --- | --- | --- |
 | `coordinator` | 실행 감독 | claude | opus | high | 고정(사용자 결정 2026-11-22). 100만 토큰 창 전제 |
-| `product-manager` | 기획 | claude | fable | xhigh | 고정(setup에서 사용자가 정한다). 요구에서 계획까지 한 세션 |
+| `product-manager` | 기획 | claude | fable | high | 고정(setup에서 사용자가 정한다). 요구에서 계획까지 한 세션 |
 | `product-manager` | 완료 처리 | claude | 산정 | | 백로그 완료·보관 |
 | `product-manager` | QA 결함 등록 | claude | 산정 | | 인박스 등록과 QA 기록 |
 | `research` | 조사 | claude | 산정 | | |

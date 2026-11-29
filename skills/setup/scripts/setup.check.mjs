@@ -323,9 +323,9 @@ test('codex false installs no codex files', () => {
   assert.ok(existsSync(join(root, 'codex', '.codex/hooks.json')));
 });
 
-test('the PM 기획 row resolves exactly, fable/xhigh unless answers.pm says otherwise', () => {
+test('the PM 기획 row resolves exactly, fable/high unless answers.pm says otherwise', () => {
   for (const template of [tpl, realTemplate]) {
-    for (const [pm, model, effort] of [[undefined, 'fable', 'xhigh'], [{ model: 'opus' }, 'opus', 'xhigh'], [{ model: 'sonnet', effort: 'max' }, 'sonnet', 'max']]) {
+    for (const [pm, model, effort] of [[undefined, 'fable', 'high'], [{ model: 'opus' }, 'opus', 'high'], [{ model: 'sonnet', effort: 'max' }, 'sonnet', 'max']]) {
       const t = mkdtempSync(join(root, 'pm-'));
       applyInstall(planInstall(template, codex, t, { ...ANSWERS, pm }, INS));
       const table = read(t, tablePath);

@@ -61,7 +61,7 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/setup.mjs" inspect --target .
 1. Codex를 함께 쓰는가 (예 / 아니오).
 2. 사람 승인이 필요한 행위는 무엇인가. 명령의 접두어로 받는다(예: `git push`, `gh pr create`, 배포 명령). 여러 개를 고를 수 있게 하고 직접 적을 수 있게 한다.
 3. 코디네이터 터미널의 권한 모드: `default` / `acceptEdits` / `bypassPermissions`. `default`와 `acceptEdits`에서는 승인 목록에 없는 셸 명령마다 코디네이터가 승인 화면에서 멈추고, 사용자가 그 터미널에서 직접 승인해야 이어진다(멈추면 Orca가 창구에 `escalation`으로 알린다). 지켜보지 않고 돌릴 것이면 `bypassPermissions`를 고르라고 함께 알린다. 승인이 필요한 명령은 권한 질문이 실제로 뜨는 세션만 실행한다는 것을 함께 알린다. 승인 없이 도는 모드면 코디네이터는 커밋까지만 하고 push와 PR은 창구에 넘긴다.
-4. PM의 model과 effort: `fable/xhigh` (권장) / 직접 적기. model은 `fable`·`opus`·`sonnet`, effort는 `medium`·`high`·`xhigh`·`max` 가운데서 고른다. 요구에서 계획까지 `product-manager` 한 세션이 이 값 하나로 뜬다고 함께 알린다. 답은 모델 표의 `product-manager | 기획` 행에 들어간다. 목록 밖의 값은 3단계가 거절한다.
+4. PM의 model과 effort: `fable/high` (권장) / `opus/high` / 직접 적기. model은 `fable`·`opus`·`sonnet`, effort는 `medium`·`high`·`xhigh`·`max` 가운데서 고른다. 요구에서 계획까지 `product-manager` 한 세션이 이 값 하나로 뜬다고 함께 알린다. 답은 모델 표의 `product-manager | 기획` 행에 들어간다. 목록 밖의 값은 3단계가 거절한다.
 
 **두 번째 (코디네이터에 남길 플러그인과 스킬).** 이 기계의 목록을 읽는다.
 
@@ -82,7 +82,7 @@ node "${CLAUDE_PLUGIN_ROOT}/template/.claude/scripts/coordinator-settings.mjs" i
   "codex": false,
   "approvalPrefixes": ["git push"],
   "coordinatorPermissionMode": "default",
-  "pm": { "model": "fable", "effort": "xhigh" }
+  "pm": { "model": "fable", "effort": "high" }
 }
 ```
 

@@ -127,7 +127,7 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 
 - 점수는 에이전트가 아니라 Task에 붙는다. PM은 BL에 구조 복잡도·불확실성·실패 영향·검증 근거를 남기고, 계획에서 Task마다 C·U·R·V의 값과 근거를 적는다. `model-routing.mjs plan`이 model과 effort를 계산하고, 해석에 따라 배정이 달라질 때만 Haiku로 점수를 확인한다. 사용자는 DAG에서 추천을 검토하고 직접 고정하거나 기동 직전 재평가를 위임한다. 코디네이터는 승인된 런타임과 치환표에서 최종 배정을 적용한다.
 - 모델 표에서 메모가 `고정`으로 시작하는 행만 고정 행이고, 그 밖의 행은 model이 `산정`이든 값이 적혀 있든 산정 행이다. 산정 행의 Task는 점수 없이 뜨지 않는다. 기동 스크립트는 기본값으로 넘어가지 않고 거부한다. 계획 밖에서 띄우는 워커(설계 전의 `research` 등)는 `--assessment`로 점수를 함께 넘긴다.
-- PM의 기획 세션은 `setup`에서 고른 model과 effort 하나로 뜬다(기본 fable/xhigh). 요구에서 계획까지 한 세션이 이 값으로 잇는다. [배정 기준과 Astra ultra 치환](template/docs/harness/model-selection.md)
+- PM의 기획 세션은 `setup`에서 고른 model과 effort 하나로 뜬다(기본 fable/high). 요구에서 계획까지 한 세션이 이 값으로 잇는다. [배정 기준과 Astra ultra 치환](template/docs/harness/model-selection.md)
 - 표를 수정하면 다음 계획부터 적용된다. 현재 Run의 Task 배정을 바꾸려면 해당 배정과 DAG를 갱신하고 다시 승인받는다.
 
 **검증이 수렴한다**
@@ -215,7 +215,7 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 대상 프로젝트의 루트에서 Claude Code를 열고 `/orca-teamagent-harness-kit:setup`을 실행한다(또는 "하네스 키트 세팅해줘"). skill은 아홉 단계로 진행된다.
 
 1. **환경 점검**: git, Orca, Node, superpowers, DAG Swimlane 다이어그램과 Waterfall 다이어그램 skill, Codex, 기존 지침 파일(`AGENTS.md`, `CLAUDE.md`)을 확인한다.
-2. **질문 5개**: Codex 사용 여부, 사용자 승인이 필요한 명령, 코디네이터 터미널의 권한 모드, PM의 model과 effort(기본 fable/xhigh), 코디네이터에서 활성화할 플러그인과 skill.
+2. **질문 5개**: Codex 사용 여부, 사용자 승인이 필요한 명령, 코디네이터 터미널의 권한 모드, PM의 model과 effort(기본 fable/high), 코디네이터에서 활성화할 플러그인과 skill.
 3. **설치**: 내용이 같은 파일은 건너뛰고, 내용이 다른 기존 파일은 diff를 보여 준 뒤 승인받은 파일만 덮어쓴다.
 4. **설정 생성**: allowlist `.claude/coordinator.keep.json`을 수정하고 코디네이터 설정 파일을 생성한다.
 5. **검증**: 설치된 self-test와 모델 배정표 검증을 실행한다.

@@ -129,7 +129,7 @@ Scripts and hooks use Node built-in modules only and ship with their own self-te
 
 - Scores belong to Tasks, not agents. The PM records backlog evidence for complexity, uncertainty, impact and verification, and the plan gives each Task C, U, R and V values with reasons. `model-routing.mjs plan` computes the model and effort, consulting Haiku only when competing interpretations could change the assignment. On the DAG, users can lock a model and effort or delegate reassessment just before launch. The coordinator applies the approved runtime and model mapping.
 - Only a row whose memo starts with `고정` (fixed) is a fixed row of the model table. Every other row is a formula row, whether its model is `산정` (formula) or a value is written in. A Task on a formula row does not launch without scores. The launch script refuses instead of falling back to a default. A worker started outside the plan (such as `research` before the design) passes its scores with `--assessment`.
-- The PM's planning session launches with the one model and effort chosen in `setup` (default fable/xhigh), and the same session uses it from requirements through the plan. [Routing rubric and Astra ultra mapping](template/docs/harness/model-selection.md)
+- The PM's planning session launches with the one model and effort chosen in `setup` (default fable/high), and the same session uses it from requirements through the plan. [Routing rubric and Astra ultra mapping](template/docs/harness/model-selection.md)
 - Editing the table changes the next plan. Changing a Task in the current Run requires an updated assignment and DAG and renewed approval.
 
 **Verification converges**
@@ -217,7 +217,7 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 Open Claude Code at the root of the target project and run `/orca-teamagent-harness-kit:setup`. The skill runs in nine steps.
 
 1. **Environment check**: git, Orca, Node, superpowers, the DAG swimlane and waterfall diagram skills, Codex, and existing instruction files (`AGENTS.md`, `CLAUDE.md`).
-2. **Five questions**: whether to use Codex, which commands need user approval, the permission mode of the coordinator terminal, the PM's model and effort (default fable/xhigh), and which plugins and skills stay enabled for the coordinator.
+2. **Five questions**: whether to use Codex, which commands need user approval, the permission mode of the coordinator terminal, the PM's model and effort (default fable/high), and which plugins and skills stay enabled for the coordinator.
 3. **Install**: skips files with identical content. For existing files that differ, shows a diff and overwrites only the approved ones.
 4. **Generate settings**: updates the allowlist `.claude/coordinator.keep.json` and generates the coordinator settings file.
 5. **Verify**: runs the installed self-tests and the model assignment table check.

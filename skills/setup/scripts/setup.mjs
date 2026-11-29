@@ -28,7 +28,7 @@ const EXISTING = ['AGENTS.md', 'CLAUDE.md', '.claude', '.gitignore', '.agents', 
 const MODES = ['default', 'acceptEdits', 'bypassPermissions'];
 const PM_MODELS = ['sonnet', 'opus', 'fable'];
 const PM_EFFORTS = ['medium', 'high', 'xhigh', 'max'];
-const PM_DEFAULT = { model: 'fable', effort: 'xhigh' };
+const PM_DEFAULT = { model: 'fable', effort: 'high' };
 // Files earlier kit versions installed. Listed by name: the install record also holds merged and generated files.
 const RETIRED = [
   '.claude/skills/team-lead/SKILL.md', '.claude/skills/team-qa/SKILL.md',
