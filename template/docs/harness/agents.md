@@ -8,7 +8,7 @@
 | `research` | 조사 | `research`, `docs-management` | `_workspace/research/` |
 | `frontend` | 프론트엔드 | `frontend-ux`, `frontend-ui`, `frontend-dev`, `frontend-test`, `docs-management` | 프로젝트가 정한다 |
 | `backend` | 백엔드 | `backend-db`, `backend-dev`, `backend-performance`, `backend-security`, `docs-management` | 프로젝트가 정한다 |
-| `verifier` | 검증 | `change-review`, `qa-verification`, `docs-management` | 테스트 파일, `_workspace/qa/` |
+| `verifier` | 검증(QA phase에서만 배정) | `change-review`, `qa-verification`, `docs-management` | `docs/09-testing/`, `docs/10-traceability/`, `_workspace/qa/` |
 | `doc-steward` | 문서 정합성 | `docs-management` | `docs/DOCUMENTATION_INDEX.md`, 문서 연결과 정합성 확인, `_workspace/_run/` |
 | `harness-engineer` | 하네스 회고 | `harness-retro`, `docs-management` | `.claude/`, `AGENTS.md`, `CLAUDE.md`, `docs/harness/`(모델 표 제외), `_workspace/harness/` |
 

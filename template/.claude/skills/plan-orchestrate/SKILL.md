@@ -142,7 +142,7 @@ PM은 문서 형식을 위해 `superpowers:brainstorming`(설계서)과 `superpo
 | 설계 승인 | 에이전트 단위의 굵은 흐름 | PM이 쓴 입력 파일로 `dag-swimlane`과 `waterfall-timeline` |
 | 계획 승인 | Task 단위 | 같은 두 스킬. 스윔레인 노드마다 런타임, model, effort가 보인다 |
 
-- 계획 승인 질문에 폭을 숫자로 넣는다: 작업 시간 합 ÷ 임계 경로 길이, 슬롯 수, 최대 동시 Task 수. 값은 계획서의 `## DAG` 절 끝에서 옮긴다. `검증 워커 ÷ 구현 워커`와 그 이유, `afterFix`가 붙은 Task와 그 사유도 싣는다.
+- 계획 승인 질문에 폭을 숫자로 넣는다: 작업 시간 합 ÷ 임계 경로 길이, 슬롯 수, 최대 동시 Task 수. 값은 계획서의 `## DAG` 절 끝에서 옮긴다. `afterFix`가 붙은 Task와 그 사유도 싣는다.
 - 최종 계획을 PM이 검토하면 창구는 승인 대상 버전과 준비된 그림을 보여 주고 ask(Claude의 `AskUserQuestion` 또는 Codex의 선택형 질문 도구)로 “이 계획을 Orca로 실행할까요?”를 묻는다. 기본 선택지는 1·2번이다. setup에서 Task 선택이 켜져 있고 해당 버전의 `dag.json`에 직접 지정할 수 있는 Task가 있을 때만 3번을 추가한다. 선택용 DAG가 없으면 경로를 묻지 않고 기본 질문을 띄운다. 3번을 고른 뒤 선택용 DAG가 없어진 경우에도 1·2번으로 다시 묻고 답을 기다린다.
   1. **승인** — 표시한 버전, Task의 배정과 기동 직전 위임 여부를 함께 승인한다. 질문에 자동 재평가할 배정과 직접 고정한 배정을 구분해 보여 준다. 사용자가 이미 그림에서 선택을 저장했다면 3번과 같은 절차로 현재 그림의 저장값을 대조하고, 검토본과 다른 선택은 먼저 새 버전에 반영해 확인받는다.
   2. **거절** — 응답을 브리프에 기록하고 실행 절차를 멈춘다.
@@ -152,7 +152,7 @@ PM은 문서 형식을 위해 `superpowers:brainstorming`(설계서)과 `superpo
 
 ## 5~8. 계획 승인 뒤
 
-창구는 브리프에 설계서·계획서 경로, 슬롯 수, 지정·선정·승인한 BL을 적는다. `coordinator/references/front-desk.md`의 기동 명령에 승인 파일, 버전, 검토한 계획과 DAG를 함께 넘긴다. 실행·정산·검증·수정 루프는 `coordinator`가 정본이다.
+창구는 브리프에 설계서·계획서 경로, 슬롯 수, 지정·선정·승인한 BL을 적는다. `coordinator/references/front-desk.md`의 기동 명령에 승인 파일, 버전, 검토한 계획과 DAG를 함께 넘긴다. 실행·정산·전체 테스트·수정 루프는 `coordinator`가 정본이다. QA phase는 QA 워크트리의 창구가 `coordinator/references/qa-front-desk.md`로 시작하고, 그 계획은 `phase-planning`의 QA 계획 절을 따른다.
 
 - **7단계 하네스 회고는 조건이 맞을 때 띄운다.** 조건과 `skip`은 `coordinator`가 정본이다. 띄우지 않아도 측정 표는 코디네이터가 남긴다. 띄운 회고가 고칠 근거를 못 찾으면 측정 결과와 "변경 없음"만 남긴다.
 - **커밋은 8단계에서 코디네이터가 승인 뒤 한 번에 한다.** 회고가 고친 하네스 파일은 같은 PR의 별도 커밋이다.
@@ -167,7 +167,7 @@ node .claude/scripts/orca-launch.mjs wait --inbox <내 수신함>
 ```
 
 - `<내 수신함>`은 `run:<Run ID>`다(코디네이터는 실행 Run, 창구는 창구 Run).
-- 하네스가 추적하는 백그라운드 작업으로 건다(Claude Code: Bash `run_in_background: true`). 다른 명령과 한 줄에 묶지 않고, 한 세션에 하나만 건다.
+- 하네스가 추적하는 백그라운드 작업으로 건다(Claude Code: Bash `run_in_background: true`). 다른 명령과 한 줄에 묶지 않고, 한 세션에 하나만 건다. 출력을 버리거나 자르지 않는다(`| head`, `| tail`, `> /dev/null`을 붙이지 않는다). 대기는 한 번 내준 메시지를 다시 주지 않아서, 출력을 버리면 그 보고는 다음 대기에 오지 않는다.
 - 끝났다는 알림을 받으면 출력의 `messages`를 모두 처리한 뒤에만 다시 건다. 대기가 가져간 메시지는 다시 오지 않는다. 출력을 잃었으면 `--last`를 붙여 마지막 묶음을 다시 본다.
 - 대기가 걸려 있는 동안 "You have N orchestration messages" 알림이 오면 도구 호출 없이 턴을 끝낸다.
 - `idle: true`는 빈 대기가 세 번 이어졌다는 뜻이다. `orca orchestration worker-list`로 워커 생존을 본다. 침묵만으로 종료로 판정하거나 다시 띄우지 않는다. 올 보고가 오지 않으면 `orca orchestration inbox --terminal <내 수신함> --limit 20`으로 읽기만 한다.

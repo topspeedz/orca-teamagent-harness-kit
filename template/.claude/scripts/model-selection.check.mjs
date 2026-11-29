@@ -162,4 +162,21 @@ t(() => {
   assert.equal(c.codex['sonnet/high'], 'gpt-6.2-sol/high');
 });
 
+// QA split: the shipped table has the two QA units and no mid review; a table installed before them falls back to the default row
+{
+  const shipped = parseTable(real).rows;
+  t(() => {
+    assert.equal(lookup(shipped, 'verifier', '장부 정리').matched, 'exact');
+    assert.equal(lookup(shipped, 'product-manager', 'QA 결함 등록').matched, 'exact');
+  });
+  t(() => assert.notEqual(lookup(shipped, 'verifier', '중간 변경 리뷰').matched, 'exact'));
+  t(() => {
+    const older = real.split(/\r?\n/).filter((l) => !/\| (장부 정리|QA 결함 등록) \|/.test(l)).join('\n')
+      .replace('| `verifier` | 끝 검증 |', '| `verifier` | 중간 변경 리뷰 | claude | 산정 | | |\n| `verifier` | 끝 검증 |');
+    const rows = parseTable(older).rows;
+    assert.equal(lookup(rows, 'verifier', '중간 변경 리뷰').matched, 'exact');
+    assert.equal(lookup(rows, 'verifier', '장부 정리').matched, 'default');
+  });
+}
+
 console.log(`model-selection.check: ${passed} passed`);

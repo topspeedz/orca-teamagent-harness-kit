@@ -27,8 +27,8 @@ Front desk (user session)          requirements interview and approvals, request
         ├── research               research, split across in-session subagents
         ├── frontend               UX · UI · development · test code (skills)
         ├── backend                database · backend · performance · security (skills)
-        ├── verifier               code review · QA (unit tests, browser checks) (skills)
-        ├── doc-steward            checks document consistency after QA when the ledger has live-document rows
+        ├── verifier               code review · QA in the QA phase (browser checks, manual cases) (skills)
+        ├── doc-steward            checks document consistency after the full test when the ledger has live-document rows
         └── harness-engineer       runs the retro after the document check when its conditions are met
 ```
 
@@ -52,8 +52,8 @@ Once setup finishes, send work to the front desk session. Pick the skills to add
 Instead of agents split finely by job title with a managing layer above them, the kit has one agent for each unit whose knowledge has to be shared. Expertise comes from the skills an agent reads when it needs them, not from more agents. The basis is Anthropic's [When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop) (2026-10-22): giving each team or problem type its own subagent turns the agent structure into a copy of the org chart, and one agent with skills often gave better quality than a subagent design, at lower cost and latency. The PM's methods (requirements, decomposition and complexity, RICE, planning review) are taken from [revfactory/harness-100's 46-product-manager](https://github.com/revfactory/harness-100/tree/main/ko/46-product-manager) (Apache-2.0) and rewritten for this kit's rules.
 
 - Planning is one `product-manager` session: requirements, requirements review, backlog items, design, plan, and checking the plan against the acceptance criteria happen in the same context.
-- One building agent (`frontend` or `backend`) takes a backlog item from start to finish: detailed design, implementation and test code in the same context. There are two handoffs: from the plan to the building agent, and from the building agent to `verifier`.
-- `verifier` keeps code review by reading (`change-review`) and verification by running (`qa-verification`) as separate skills. It does not inherit the builder's judgment.
+- One building agent (`frontend` or `backend`) takes a backlog item from start to finish: detailed design, implementation and test code in the same context. The development phase has one handoff, from the plan to the building agent. `verifier` looks at the base commit in the QA phase.
+- `verifier` keeps code review by reading (`change-review`) and verification by running (`qa-verification`) as separate skills. It does not inherit the builder's judgment. It runs only in the QA phase.
 - `research` splits a question into independent sub-questions, hands them to in-session subagents in parallel, and returns one report with checked sources. Only `research` fans work out.
 - The default is to add a skill to an existing agent. A new agent is created only when one of three criteria is true: putting the work into an existing agent was seen to bloat its context and hurt performance; the work runs in parallel with other work and its context can be thrown away when it ends; or its tools or instructions conflict with an existing agent's. A different job title is not a reason.
 
@@ -65,7 +65,7 @@ Instead of agents split finely by job title with a managing layer above them, th
 **Phase workflow and approvals**
 
 ```
-New requirements · named backlog IDs · delegated phase → design and plan → execution approval → execution and QA → close-out → retro → commit and PR approval
+New requirements · named backlog IDs · delegated phase → design and plan → execution approval → execution and full test → close-out → retro → commit and PR approval
 ```
 
 - For new requirements, the PM writes the PRD, SRS and backlog items and checks coverage and feasibility in the same session. The user confirms coverage and the batch, then the same session continues into design and planning. Named backlog IDs go straight to the PM's design. Both routes require design and execution-plan approval.
@@ -82,8 +82,8 @@ New requirements · named backlog IDs · delegated phase → design and plan →
 | `research` | Read-only research. Hands sub-questions to in-session subagents in parallel and returns one research report | `research`, `docs-management` |
 | `frontend` | UX and UI design, frontend development and test code for a screen | `frontend-ux`, `frontend-ui`, `frontend-dev`, `frontend-test`, `docs-management` |
 | `backend` | Database, backend development, performance, security | `backend-db`, `backend-dev`, `backend-performance`, `backend-security`, `docs-management` |
-| `verifier` | Mid-run change review (reading), end verification per area (reading and running), rechecks | `change-review`, `qa-verification`, `docs-management` |
-| `doc-steward` | When the ledger's `## 라이브 문서 확인` has rows, checks product documents after QA and maintains their index and links | `docs-management` |
+| `verifier` | In the QA phase: ledger cleanup, end verification per area (reading and running), rechecks | `change-review`, `qa-verification`, `docs-management` |
+| `doc-steward` | When the ledger's `## 라이브 문서 확인` has rows, checks product documents after the full test and maintains their index and links | `docs-management` |
 | `harness-engineer` | When its conditions are met, runs the retro after document checks and makes changes supported by the findings | `harness-retro`, `docs-management` |
 
 The roster's source is `docs/harness/agents.md`. The eight `frontend` and `backend` skills are installed as names and frames only. Step 7 of `setup` fills them through `agent-author`'s "fill skill bodies" from the project's technology and past work, and sets the two agents' edit scopes at the same time.
@@ -97,7 +97,7 @@ The roster's source is `docs/harness/agents.md`. The eight `frontend` and `backe
 | `compact-gate` hook | Defers automatic context compaction to the next turn boundary while the coordinator is in the middle of consecutive tool calls |
 | `worker-intake-context` hook | Injects the worker rules into context when a worker starts |
 | `secret-gate` hook | Blocks Playwright MCP calls that carry cookies, tokens or passwords, or that try to read cookies, so those values never land in the conversation log |
-| `orca-launch.mjs` | Starts workers in the execution Run with the approved Task assignments and shows the role, model and effort in each tab. Supports dependency registration, ready Tasks, decision gates, failure handling and retries. The `skip` command closes a Task whose node has `conditional: true`, or a fix or recheck Task in `rounds`, without running a worker |
+| `orca-launch.mjs` | Starts workers in the execution Run with the approved Task assignments and shows the role, model and effort in each tab. Supports dependency registration, ready Tasks, decision gates, failure handling and retries. The `skip` command closes a Task whose node has `conditional: true`, or a fix or recheck Task in `rounds`, without running a worker. `approve --standing` approves a plan made only of QA work units from the standing approval recorded in the QA worktree |
 | `tree-snapshot.mjs` | Snapshots the whole working folder as a tree without touching the real index or working tree (`take`) and lists the files that changed between two trees (`diff`) |
 | `defect-ledger.mjs` | Copies the report's `## 결함` table into the ledger's `## 결함 원장`. A High row requires evidence and a separate impact rationale, and the original reporter can qualify an existing open High that predates the impact field |
 | `model-selection.mjs` | Validates the model assignment table (unknown agents, duplicate rows, unsupported combinations) |
@@ -135,12 +135,15 @@ Scripts and hooks use Node built-in modules only and ship with their own self-te
 **Verification converges**
 
 - Keep the original test failure. Investigate unknown impact and hold completion if a required check fails. Only open High defects with evidence and documented impact enter automatic fixes. [Verification workflow](template/docs/harness/verification.md)
-- During implementation, each agent tests the behavior it changed and the paths affected by that change. The coordinator runs the full suite once during final QA. A passing result is final when no fixes are needed.
-- Each fix leaves a reproduction test per defect, and the coordinator verifies the original failures and affected neighboring behavior on the fix. Repeat the full suite when the impact cannot be bounded or the project requires it. A recheck is run only for a defect that has no reproduction test, and it only confirms whether that defect still reproduces. A High finding first seen during a recheck still counts as open. The fix loop runs at most twice. If a High finding remains after that and a third round would be needed, the run stops and asks the user.
+- During implementation, each agent tests the behavior it changed and the paths affected by that change. The development phase has no verification workers. The coordinator runs the full suite once after all implementation is done, and a passing result completes the phase and opens the PR.
+- A test that fails in the full run is settled inside that phase. If this change broke the product it is fixed (the fix loop runs at most twice, and a remaining High finding goes to the user), a stale expectation is updated, a test for a removed requirement is deleted, and a failure unrelated to this change is quarantined with `격리: <backlog ID> <reason>` and filed in the backlog. No failing test is carried into the next phase. After a fix, only the original failures and the affected neighboring behavior are run again.
 - The agent that implemented a change does not approve it. Implementation tasks write the test first (TDD).
-- End verification is one `verifier` Task per area that both reads the code and runs it, and the per-area workers run at the same time. Browser verification does too. Two lines in `.claude/settings.json` (`PLAYWRIGHT_MCP_ISOLATED`, `PLAYWRIGHT_MCP_HEADLESS`) give each worker its own browser.
+- Heavy verification belongs to the QA phase. Say "QA 돌려" in a session opened in the QA worktree (a dedicated git worktree made once and kept), and it pulls the base branch and looks at everything changed since the last QA. It first removes ledger rows whose test or requirement is gone, then one `verifier` Task per area both reads the code and runs it, and the per-area workers run at the same time. QA only finds defects and never fixes them: defects go to the backlog, and the development phase reproduces them on the latest code before fixing. Browser verification does too. Two lines in `.claude/settings.json` (`PLAYWRIGHT_MCP_ISOLATED`, `PLAYWRIGHT_MCP_HEADLESS`) give each worker its own browser.
 - Those two lines apply to every session in the project. To use a visible browser that keeps its profile (logins) in a session you open yourself, including the front desk, start it with `claude --settings .claude/front-desk.settings.json`.
-- Verification that needs a resource only one worker can use at a time (a GPU, Blender MCP) is not split. Implementation Tasks finish on simple code tests that run without that resource, and one Task runs the resource-using verification once, after all implementation is done.
+- Verification that needs a resource only one worker can use at a time (a GPU, Blender MCP) is not split. Implementation Tasks finish on simple code tests that run without that resource, the coordinator's full test runs the resource-using tests, and one QA-phase Task runs the resource-using verification once.
+- With the user's standing approval recorded in the QA worktree (`_workspace/qa/qa-settings.json`), a QA plan runs without an approval question, but only when the plan holds QA work units alone and no Task edits product or test code. Push and PR always wait for the user. The kit does not build a scheduler. The procedure is in the `coordinator` skill's `references/qa-front-desk.md`.
+- Only the QA phase edits the test case ledger and the traceability matrix. Each QA leaves one line with its base commit and verdict under `## QA 기록` in `docs/09-testing/test-cases.md`.
+- Before opening a PR the front desk asks whether to put a version name on it. If yes, the PR title is `[<version name>] <summary>`.
 
 **Approval gates cannot be bypassed**
 
@@ -299,6 +302,15 @@ docs/
 ```
 
 After installing the plugin, run `/orca-teamagent-harness-kit:agent-toggle` in the target project to open the agent toggles and live agent chart. [Skill guide](skills/agent-toggle/SKILL.md)
+
+## Upgrading from 0.6.x to 0.7.0
+
+0.7.0 removes verification workers from the development phase and moves the QA phase to a QA worktree. Finish any phase in progress before upgrading: its plan follows the old flow.
+
+1. Update the plugin and run `setup` again. Kit files whose content changed show up as conflicts, so read the diff and approve them with `install --approve <path,...>`.
+2. The model table (`docs/harness/model-selection.md`) belongs to the user, so setup does not edit it. In `## 배정 표`, delete the `verifier | 중간 변경 리뷰` row and copy the `verifier | 장부 정리` and `product-manager | QA 결함 등록` rows from the template. Launching still works through the `*` default row, but the role-file check (`agent-definition.mjs`) reports a work unit that is missing from the table.
+3. To run QA, create the QA worktree once (section 1 of the `coordinator` skill's `references/qa-front-desk.md`).
+4. The first QA's ledger cleanup removes the stale rows that have piled up in the test case ledger, so the first QA takes longer.
 
 ## Upgrading from 0.6.0
 
