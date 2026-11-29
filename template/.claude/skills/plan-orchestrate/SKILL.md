@@ -167,7 +167,7 @@ node .claude/scripts/orca-launch.mjs wait --inbox <내 수신함>
 ```
 
 - `<내 수신함>`은 `run:<Run ID>`다(코디네이터는 실행 Run, 창구는 창구 Run).
-- 하네스가 추적하는 백그라운드 작업으로 건다(Claude Code: Bash `run_in_background: true`). 다른 명령과 한 줄에 묶지 않고, 한 세션에 하나만 건다.
+- 하네스가 추적하는 백그라운드 작업으로 건다(Claude Code: Bash `run_in_background: true`). 다른 명령과 한 줄에 묶지 않고, 한 세션에 하나만 건다. 출력을 버리거나 자르지 않는다(`| head`, `| tail`, `> /dev/null`을 붙이지 않는다). 대기는 한 번 내준 메시지를 다시 주지 않아서, 출력을 버리면 그 보고는 다음 대기에 오지 않는다.
 - 끝났다는 알림을 받으면 출력의 `messages`를 모두 처리한 뒤에만 다시 건다. 대기가 가져간 메시지는 다시 오지 않는다. 출력을 잃었으면 `--last`를 붙여 마지막 묶음을 다시 본다.
 - 대기가 걸려 있는 동안 "You have N orchestration messages" 알림이 오면 도구 호출 없이 턴을 끝낸다.
 - `idle: true`는 빈 대기가 세 번 이어졌다는 뜻이다. `orca orchestration worker-list`로 워커 생존을 본다. 침묵만으로 종료로 판정하거나 다시 띄우지 않는다. 올 보고가 오지 않으면 `orca orchestration inbox --terminal <내 수신함> --limit 20`으로 읽기만 한다.

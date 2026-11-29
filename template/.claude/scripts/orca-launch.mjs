@@ -170,6 +170,8 @@ async function execute(cmd, o, deps) {
     try { return JSON.parse(r.stdout); } catch { return { ok: false, error: { message: (r.stderr || r.stdout || '').slice(0, 500) } }; }
   };
   const worktree = `path:${process.cwd()}`;
+  // Orca lists the Runs of every project together, so each Run this kit creates carries its project in the objective.
+  const mark = ` @${(deps.project?.() || basename(process.cwd())).replace(/\s+/g, '-')}`;
 
   const rules = () => {
     let text = '';
@@ -464,7 +466,7 @@ async function execute(cmd, o, deps) {
     const approval = loadApproval(o.approval, io, o.map);
     if (approval.legacyRun) return fail('구 Run의 복원 기록으로 새 Run을 만들 수 없음');
     // Only a terminal bound to a Run may create, list, update or gate its Tasks, so the coordinator binds its own.
-    const created = call(['orchestration', 'run-create', '--objective', `${o.phase} 실행`, '--full']);
+    const created = call(['orchestration', 'run-create', '--objective', `${o.phase} 실행${mark}`, '--full']);
     const run = created.result?.run?.id ?? created.result?.runId;
     if (!run) return fail(`run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`);
     saveMap({ run, phase: o.phase, approval: o.approval, review: approval.review, tasks: {} });
@@ -936,21 +938,20 @@ async function execute(cmd, o, deps) {
     // shortcut: --full returns one page of the newest Runs; older pages are not checked
     const list = call(['orchestration', 'run-list', '--full']);
     if (list.ok === false) return fail(`run-list 실패: ${list.error?.message}`);
-    const dup = (list.result?.runs ?? []).filter((x) => [o.phase, ...backlog].some((t) => hasToken(x.objective ?? '', t)));
+    // a Run marked with another project is not ours; one with no mark predates the mark and still counts
+    const dup = (list.result?.runs ?? []).filter((x) => [/ @\S+$/.exec(x.objective ?? '')?.[0] ?? mark].includes(mark)
+      && [o.phase, ...backlog].some((t) => hasToken(x.objective ?? '', t)));
     if (dup.length) return fail('같은 phase나 백로그 ID의 Run이 이미 있음 — 띄우지 않음', { runs: dup });
     const un = unclassified(keep, readInventory(deps.run));
     const n = un.plugins.length + un.skills.length;
     if (n) console.error(`경고: 분류되지 않은 항목 ${n}개`);
 
-    const created = call(['orchestration', 'run-create', '--objective', `${o.phase}${backlog.length ? ` [${backlog.join(', ')}]` : ''}`, '--full']);
-    const run = created.result?.run?.id;
-    if (!run) return fail(`run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`);
     // the coordinator spans backlog items, so its bracket is the phase name (설계서 4.5절)
     const title = tabTitle({ bracket: o.phase, agent: 'coordinator', model: row.model, effort: row.effort, does: o.does });
     // P1: --title on create becomes the tab title, and it is set before the first turn (P10)
     const term = call(['terminal', 'create', '--worktree', worktree, '--title', title, '--command', command]);
     const terminal = term.result?.terminal?.handle ?? null;
-    const base = { run, task: null, dispatch: null, terminal, title, requested: { runtime: row.runtime, model: row.model, effort: row.effort }, applied: null, matched: false, turnStarted: false,
+    const base = { run: null, task: null, dispatch: null, terminal, title, requested: { runtime: row.runtime, model: row.model, effort: row.effort }, applied: null, matched: false, turnStarted: false,
       ...(approved ? { version: approved.version, review: approved.review, approval: o.approval } : {}) };
     if (!terminal) return fail(`terminal create 실패: ${term.error?.message ?? 'handle 없음'}`, base);
     const idle = call(['terminal', 'wait', '--terminal', terminal, '--for', 'tui-idle', '--timeout-ms', '120000']);
@@ -959,6 +960,10 @@ async function execute(cmd, o, deps) {
     if (wait.satisfied !== true || wait.blockedReason) {
       return fail(`터미널이 입력 대기 상태가 아님(${wait.blockedReason ?? idle.error?.message ?? 'unsatisfied'}) — Task를 배정하지 않음, 화면을 확인한다`, base);
     }
+    // The Run is created only now: a launch that stopped above leaves none, so the same phase and backlog IDs can be launched again.
+    const created = call(['orchestration', 'run-create', '--objective', `${o.phase}${backlog.length ? ` [${backlog.join(', ')}]` : ''}${mark}`, '--full']);
+    const run = base.run = created.result?.run?.id ?? null;
+    if (!run) return fail(`run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`, base);
     const res = call(['orchestration', 'worker-start', '--run', run, '--terminal', terminal, '--worktree', worktree, '--spec-file', o['spec-file'], '--task-title', title, '--full']);
     const r = res.result ?? {};
     const turnStarted = r.turnStart === 'observed';
@@ -992,6 +997,11 @@ const deps = {
   orca: (args) => spawnSync('orca', args, opts),
   read: (p) => readFileSync(p, 'utf8').replace(/^﻿/, ''),
   run: (cmd, args) => spawnSync(cmd, args, opts).stdout ?? '',
+  // the main repository's folder name, so a QA worktree and the development folder count as one project
+  project: () => {
+    const common = (spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], opts).stdout ?? '').trim();
+    return common && basename(dirname(common));
+  },
   write: writeJson,
   exists: existsSync,
   snapshot: () => takeTree(defaultGit),

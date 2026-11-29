@@ -132,10 +132,11 @@ function fake({ runs = [], fileOver = {}, skills = ['coordinator'], hookLines = 
     orca: (args) => { calls.push(args); return { status: 0, stdout: JSON.stringify(replies[args.slice(0, 2).join(' ')](args)), stderr: '' }; },
     read: (p) => { if (fs[p] === undefined) throw new Error(`ENOENT ${p}`); return fs[p]; },
     run: inventory(skills),
+    project: () => 'proj',
     hookLines,
     roster: roster(fs),
   };
-  return { calls, deps, names: () => calls.map((a) => (a[0] === 'orchestration' ? a[1] : a.slice(0, 2).join(' '))) };
+  return { calls, deps, replies, names: () => calls.map((a) => (a[0] === 'orchestration' ? a[1] : a.slice(0, 2).join(' '))) };
 }
 const workerArgv = ['worker', '--agent', 'verifier', '--unit', '흐름 검증', '--spec-file', 'qa.md', '--bracket', 'BL-0012', '--does', '결제 흐름 검증'];
 const coordArgv = ['coordinator', '--phase', 'phase-a', '--spec-file', 'coord.md', '--does', '결제 개선', '--backlog', 'BL-0001,BL-0002'];
@@ -181,22 +182,43 @@ await ta(async () => {
   assert.ok(!f.names().includes('run-create'));
   const g = fake({ runs: [{ id: 'run_old', objective: 'other [BL-0002]' }] });
   assert.equal((await main(coordArgv, g.deps)).code, 1);
+  // the Run list spans every Orca project: a Run marked with this project blocks, one marked with another does not
+  const mine = fake({ runs: [{ id: 'run_old', objective: 'other [BL-0002] @proj' }] });
+  assert.equal((await main(coordArgv, mine.deps)).code, 1);
+  const theirs = fake({ runs: [{ id: 'run_old', objective: 'phase-a [BL-0002] @elsewhere' }, { id: 'run_exec', objective: 'phase-a 실행 @elsewhere' }] });
+  assert.equal((await main(coordArgv, theirs.deps)).code, 0);
 });
 
-// 14. coordinator ok → run-list, run-create, terminal create, worker-start in order
+// 14. coordinator ok → run-list, terminal create, run-create, worker-start in order
 await ta(async () => {
   const f = fake({ runs: [{ id: 'run_x', objective: 'phase-ab [BL-0012]' }] });
   const { code, out } = await main(coordArgv, f.deps);
   assert.equal(code, 0, JSON.stringify(out));
   const order = f.names().filter((n) => ['run-list', 'run-create', 'terminal create', 'worker-start'].includes(n));
-  assert.deepEqual(order, ['run-list', 'run-create', 'terminal create', 'worker-start']);
-  assert.equal(val(f.calls.find((a) => a[1] === 'run-create'), '--objective'), 'phase-a [BL-0001, BL-0002]');
+  assert.deepEqual(order, ['run-list', 'terminal create', 'run-create', 'worker-start']);
+  assert.equal(val(f.calls.find((a) => a[1] === 'run-create'), '--objective'), 'phase-a [BL-0001, BL-0002] @proj');
   const cmd = val(f.calls.find((a) => a[0] === 'terminal' && a[1] === 'create'), '--command');
   assert.equal(cmd, coordinatorCommand({ model: 'opus', effort: 'high', settingsPath: SETTINGS_PATH, permissionMode: 'default' }));
   const ws = f.calls.find((a) => a[1] === 'worker-start');
   assert.deepEqual([val(ws, '--run'), val(ws, '--terminal')], ['run_new', 'term_c']);
   assert.deepEqual(out.applied, { model: 'opus', effort: 'high' });
   assert.equal(out.run, 'run_new');
+});
+
+// 14-a. a terminal that never came up leaves no Run behind: the same phase and backlog IDs can be launched again
+await ta(async () => {
+  const blocked = fake();
+  blocked.replies['terminal wait'] = () => ({ ok: true, result: { wait: { satisfied: false, blockedReason: 'agent-trust-workspace' } } });
+  const a = await main(coordArgv, blocked.deps);
+  assert.equal(a.code, 1);
+  assert.match(a.out.error, /agent-trust-workspace/);
+  assert.equal(a.out.terminal, 'term_c');
+  assert.ok(!blocked.names().includes('run-create'));
+  const none = fake();
+  none.replies['terminal create'] = () => ({ ok: false, error: { message: 'selector_not_found' } });
+  const b = await main(coordArgv, none.deps);
+  assert.equal(b.code, 1);
+  assert.ok(!none.names().includes('run-create'));
 });
 
 // 15. settings file missing → code 1, hint names `coordinator-settings.mjs generate`
