@@ -43,7 +43,7 @@ QA phase는 QA 워크트리에서 기준 커밋을 검증해 결함을 찾는다
 
 검증 Task가 모두 정산되면 코디네이터가 기준 커밋에서 전체 테스트를 한 번 돌린다. 같은 커밋·환경·명령의 결과가 이미 있으면 다시 돌리지 않고 그 결과를 쓴다(`docs/harness/verification.md`).
 
-- 전체 테스트는 결과 JSON도 남기게 돌리고(vitest `--reporter=json --outputFile=<파일>`, jest `--json --outputFile=<파일>`), 통과든 실패든 그 파일로 `node .claude/scripts/test-ledger.mjs --results <파일> --phase <phase> --command "<전체 테스트 명령>"`을 돌린다. 테스트 케이스 장부의 최근 결과와 추적표의 `구현됨`·`검증됨`이 이 명령으로 채워진다. 결과 JSON을 낼 수 없는 테스트 러너면 건너뛰고 그렇게 적는다.
+- 전체 테스트는 결과 JSON도 남기게 돌리고(vitest `--reporter=json --outputFile=<파일>`, jest `--json --outputFile=<파일>`), 통과든 실패든 그 파일로 `node .claude/scripts/test-ledger.mjs --results <파일> --phase <phase> --command "<전체 테스트 명령>"`을 돌린다. 테스트 케이스 장부의 최근 결과와 추적표의 `구현됨`·`검증됨`이 이 명령으로 채워진다. 결과 JSON을 낼 수 없는 테스트 러너면 건너뛰고 그렇게 적는다. 이때는 최종 테스트 리포트에 테스트 이름별 결과를 적어 두고, 장부 마감 Task의 spec에 그 리포트를 넘겨 자동화된 줄의 최근 결과와 추적표의 `구현됨`·`검증됨`을 대신 채우게 한다.
 - 출력의 `missing`(장부에는 있는데 실행 결과에 없는 케이스)에는 격리된 테스트의 줄이 나온다. 장부 정리가 그 줄에 `미실행(격리: <백로그 ID>)`를 적어 두었으므로 결과는 그대로 남는다. 그 줄을 뺀 나머지는 0이어야 한다. 0이 아니면 그 케이스 ID를 최종 보고에 적는다.
 - 실패한 테스트는 고치지 않는다. `docs/harness/verification.md`로 분류해 원인별 한 행으로 최종 테스트 리포트의 `## 결함`에 적고(양식 `docs/harness/templates/report.md`), `defect-ledger.mjs add --source "최종 테스트"`로 원장에 올린다. ID 접두어는 이 phase의 검증 Task가 쓰지 않는 것으로 한다.
 - 도구 한 번의 한도(10분)를 넘길 만한 테스트는 백그라운드 작업으로 돌리고, 끝났다는 알림을 받으면 그 출력을 끝까지 읽는다.
