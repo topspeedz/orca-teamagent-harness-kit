@@ -4,7 +4,7 @@
 
 | 에이전트 | 맡는 단위 | 스킬 | 편집 범위 |
 | --- | --- | --- | --- |
-| `product-manager` | 기획 | `requirements-write`, `backlog-management`, `product-review`, `phase-planning`, `plan-orchestrate`, `docs-management` | PRD·SRS(색인 정본), `docs/backlog.md`, `docs/backlog-archive.md`, `docs/superpowers/`, `_workspace/product/` |
+| `product-manager` | 기획 | `requirements-write`, `backlog-management`, `product-review`, `phase-planning`, `plan-orchestrate`, `docs-management` | PRD·SRS(색인 정본), `docs/backlog.md`, `docs/backlog-archive.md`, `docs/09-testing/test-cases.md`의 `## QA 기록` 절, `docs/superpowers/`, `_workspace/product/` |
 | `research` | 조사 | `research`, `docs-management` | `_workspace/research/` |
 | `frontend` | 프론트엔드 | `frontend-ux`, `frontend-ui`, `frontend-dev`, `frontend-test`, `docs-management` | 프로젝트가 정한다 |
 | `backend` | 백엔드 | `backend-db`, `backend-dev`, `backend-performance`, `backend-security`, `docs-management` | 프로젝트가 정한다 |

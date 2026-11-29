@@ -51,7 +51,7 @@ QA는 개발과 다른 폴더에서 돈다. QA 워크트리는 한 번 만들어
    node .claude/scripts/orca-launch.mjs approve --version v1 --plan <계획.md> --dag <dag.json> --review <해시> --standing _workspace/qa/qa-settings.json
    ```
 
-   스크립트가 `사용자 승인 필요`로 거부하면(기록이 없다, 계획에 QA 작업 단위가 아닌 Task가 있다, 수정 회차가 있다) 계획을 고쳐서 넘기지 않는다. 지금처럼 승인 그림을 보여 주고 사용자의 답을 받아 `--response`로 승인한다. 사용자가 없으면 거기서 멈추고 보고한다.
+   스크립트가 `사용자 승인 필요`로 거부하면(기록이 없다, 계획에 QA 작업 단위가 아닌 Task가 있다, 수정 회차가 있다) 계획을 고쳐서 넘기지 않는다. 승인 그림을 보여 주고 사용자의 답을 받아 `--response`로 승인한다(`plan-orchestrate`의 계획 승인 질문과 같다). 사용자가 없으면 거기서 멈추고 보고한다.
 7. **코디네이터를 띄운다.** [front-desk.md](front-desk.md) 3절의 명령 그대로다. 코디네이터 spec의 "로드할 스킬"에 `coordinator`와 "QA phase: `references/qa-run.md`를 함께 읽는다"를 적는다.
 
 ## 3. 사람이 없을 때

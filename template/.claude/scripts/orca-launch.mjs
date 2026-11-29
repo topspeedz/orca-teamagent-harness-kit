@@ -539,7 +539,9 @@ async function execute(cmd, o, deps) {
       // The worker obeys the spec's own line, so that line is held to the same roots as --edits.
       const line = /^편집 범위:[ \t]*(.*)$/m.exec(deps.read(o['spec-file']))?.[1] ?? '';
       const ticked = [...line.matchAll(/`([^`]+)`/g)].map(m => m[1]);
-      const named = ticked.length ? ticked : csv(line.split(/\.(?:\s|$)/)[0]);
+      // the first sentence names the scope; a bare path next to backticked ones counts too, a joiner word (와, 및) does not
+      const head = line.split(/\.(?:\s|$)/)[0];
+      const named = ticked.length ? [...ticked, ...head.replace(/`[^`]*`/g, ' ').split(/[\s,]+/).filter((t) => /[\/.]/.test(t))] : csv(head);
       if (!inside(named)) return fail(`상시 승인으로 뜬 Run의 spec은 편집 범위가 ${roots.join(', ')} 안이어야 함: ${line || '(편집 범위 줄 없음)'}`);
     }
     if (old) return { code: 0, out: { id: o.id, orca: old.orca, existing: true } };

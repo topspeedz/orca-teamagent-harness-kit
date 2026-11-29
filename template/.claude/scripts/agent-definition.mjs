@@ -52,7 +52,7 @@ function validate(name) {
   }
   source.split('\n').forEach((line, i) => {
     // Report filenames can contain runtime values supplied by the Task spec.
-    const text = line.replace(/<(?:phase|N(?:\+1)?|산출물)>/g, '');
+    const text = line.replace(/<(?:phase|Task ID|N(?:\+1)?|산출물)>/g, '');
     if (/<[^<>\n]+>|\bTODO\b|\bTBD\b|\[\s*\]|아래 .*(?:채우|지운)|양식.*복사해 채운다/.test(text)) fail(path + ':' + (i + 1), '작성 안내·미작성 자리표시자');
   });
 
