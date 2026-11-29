@@ -19,7 +19,7 @@ description: "백엔드 개발 절차. 서버 코드, API 계약, 테스트 코�
 
 - `web/`의 화면 코드는 고치지 않는다. `frontend`가 맡는다.
 - 저장 형식 바꾸기는 `backend-db`, 응답 시간 측정은 `backend-performance`, 입력 검사 밖의 보안 점검은 `backend-security`를 따른다.
-- 자기 결과를 승인하지 않는다. 리뷰와 끝 검증은 `verifier`가 한다.
+- 자기 결과를 승인하지 않는다. 리뷰와 끝 검증은 QA phase의 `verifier`가 한다.
 
 ## 대표 사례
 
