@@ -302,7 +302,7 @@ docs/
 
 0.7.0은 개발 phase에서 검증 워커를 빼고 QA phase를 QA 워크트리로 옮겼다. 진행 중인 phase가 있으면 끝낸 뒤에 올린다. 그 phase의 계획은 옛 흐름이다.
 
-1. 플러그인을 올리고 `setup`을 다시 돌린다. 내용이 바뀐 키트 파일은 충돌로 보이므로 diff를 보고 `install --approve <경로,...>`로 승인한다.
+1. 플러그인을 올리고 `setup`을 다시 돌린다. 내용이 바뀐 키트 파일은 충돌로 보이므로 diff를 보고 `install --approve <경로,...>`로 승인한다. 프로젝트가 고친 키트 파일은 `사용자가 고침`으로 건너뛰고 출력의 `edited`에 나온다. 그 파일은 옛 흐름으로 남으므로 키트의 바뀐 부분을 손으로 옮기고, 옮긴 경로를 `install --merged <경로,...>`로 알린다. `coordinator`, `plan-orchestrate`, `phase-planning` 스킬이나 역할 파일 `verifier`가 옛 판으로 남으면 개발 phase가 계속 검증 워커를 띄운다. 백로그(`docs/backlog.md`, `docs/backlog-archive.md`)와 하네스 변경 이력(`docs/harness/changelog.md`)은 프로젝트의 기록이라 setup이 덮어쓰지 않는다.
 2. 모델 표(`docs/harness/model-selection.md`)는 사용자 소유라 setup이 고치지 않는다. `## 배정 표`에서 `verifier | 중간 변경 리뷰` 줄을 지우고 `verifier | 장부 정리`와 `product-manager | QA 결함 등록` 줄을 틀에서 옮긴다. 옮기지 않아도 기동은 `*` 기본 줄로 되지만, 역할 파일 검사(`agent-definition.mjs`)가 표에 없는 작업 단위를 실패로 적는다.
 3. QA를 돌리려면 QA 워크트리를 한 번 만든다(`coordinator` 스킬의 `references/qa-front-desk.md` 1절).
 4. 테스트 케이스 장부에 쌓인 옛 줄은 첫 QA의 장부 정리가 지운다. 첫 QA는 그만큼 길다.

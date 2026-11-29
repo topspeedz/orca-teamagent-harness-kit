@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Setup for the Orca harness template: inspect a project, install the template, verify the result.
 // Usage: node setup.mjs inspect --target <dir>
-//        node setup.mjs install --target <dir> --answers <json file> [--approve <path,...>] [--routing <id,...>]   exit 2 when unapproved conflicts remain
+//        node setup.mjs install --target <dir> --answers <json file> [--approve <path,...>] [--merged <path,...>] [--routing <id,...>]   exit 2 when unapproved conflicts remain
 //        node setup.mjs verify --target <dir>                                              exit 1 when a check fails
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -39,6 +39,9 @@ const RETIRED = [
 const OLD_ROSTER = 'docs/harness/team-org.md';
 const SKELETON = '> 이 스킬은 틀이다. `agent-author`가 프로젝트에 맞게 채운다.';
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'worktrees']);
+// Project records: the template only seeds them. Once they exist they hold the project's backlog and history,
+// so they are never a conflict and never overwritten, even when their path is approved.
+const SEED_ONLY = new Set(['docs/backlog.md', 'docs/backlog-archive.md', 'docs/harness/changelog.md']);
 const fileNames = (dir, re) => (existsSync(dir) ? readdirSync(dir).map((f) => re.exec(f)?.[1]).filter(Boolean).sort() : []);
 
 function walk(dir, base = dir, out = []) {
@@ -120,6 +123,11 @@ function hasPmRow(tableText, pm) {
 
 const json = (o) => `${JSON.stringify(o, null, 2)}\n`;
 const sha = (data) => createHash('sha256').update(data).digest('hex');
+// git with core.autocrlf rewrites line endings on checkout (a new worktree, a clone, a branch switch), so two
+// files that differ only in line endings are the same file, and a recorded hash matches either form.
+const lf = (data) => Buffer.from(Buffer.from(data).toString('latin1').replaceAll('\r\n', '\n'), 'latin1');
+const sameText = (a, b) => lf(a).equals(lf(b));
+const recorded = (hash, data) => Boolean(hash) && [data, lf(data), Buffer.from(lf(data).toString('latin1').replaceAll('\n', '\r\n'), 'latin1')].some((d) => sha(d) === hash);
 
 // Request routing lines older kits installed and the lines that replace them. In an existing file setup changes only these
 // lines; a hunk applies only when the template ships its new lines. `find` locates a line the project rewrote;
@@ -278,8 +286,9 @@ function planDocumentDrafts(plan, templateDir) {
 
 // choices.routing: proposal ids from an earlier run's `routing` the user chose to apply.
 export function planInstall(templateDir, codexDir, target, answers, ins, choices = {}) {
-  const plan = { target, copy: [], skip: [], conflict: [], notices: [], patch: [], routing: [] };
+  const plan = { target, copy: [], skip: [], conflict: [], notices: [], patch: [], routing: [], refresh: [] };
   const chosen = choices.routing ?? [];
+  const reconciled = (choices.merged ?? []).map((p) => p.replaceAll('\\', '/'));
   const applied = [];
   const pm = { ...PM_DEFAULT, ...answers.pm };
   const installed = readRecord(target);
@@ -310,6 +319,7 @@ export function planInstall(templateDir, codexDir, target, answers, ins, choices
     // An agent switched OFF was handled above.
     if (/^\.claude\/agents\/[^/]+\.md$/.test(to) && installed[to] && !existsSync(curPath)) { plan.skip.push({ to, reason: '사용자가 지움' }); continue; }
     const cur = existsSync(curPath) ? readFileSync(curPath) : null;
+    if (cur && SEED_ONLY.has(to)) { plan.skip.push({ to, reason: '프로젝트 기록 유지' }); continue; }
     const src = readFileSync(from, 'utf8');
     let content = readFileSync(from);
     let merged = false;
@@ -328,7 +338,12 @@ export function planInstall(templateDir, codexDir, target, answers, ins, choices
     } else if (rel === MODEL_TABLE) {
       content = setPmRow(src, pm);
     }
-    if (cur && cur.equals(Buffer.from(content))) { plan.skip.push({ to, reason: '같은 내용' }); continue; }
+    if (cur && sameText(cur, content)) {
+      // equal to the kit now (a hand merge, an approved overwrite outside setup): the record follows, or the next kit change would look like a user edit
+      if (!merged && !recorded(installed[to], content)) plan.refresh.push({ to, record: sha(content) });
+      plan.skip.push({ to, reason: '같은 내용' });
+      continue;
+    }
     // Routing lines change before the whole-file rules below, which still classify the rest of the file as before.
     if (cur && ROUTING[to]) {
       const shipped = content.toString('utf8').split(/\r?\n/);
@@ -337,20 +352,27 @@ export function planInstall(templateDir, codexDir, target, answers, ins, choices
       plan.routing.push(...r.proposals);
       applied.push(...r.applied);
       if (r.text !== cur.toString('utf8')) {
-        const same = Buffer.from(r.text).equals(content);
+        const same = sameText(r.text, content);
         // The record keeps saying what setup wrote: a project's own edits are never recorded as kit content.
-        plan.patch.push({ to, content: r.text, record: same ? sha(content) : installed[to] === sha(cur) ? sha(r.text) : installed[to] });
+        plan.patch.push({ to, content: r.text, record: same ? sha(content) : recorded(installed[to], cur) ? sha(r.text) : installed[to] });
         if (same) continue;
       }
     }
+    if (cur && !merged && reconciled.includes(to)) {
+      // the project says this file already carries the kit's change (moved in by hand): the record follows the kit,
+      // so the file stays the project's (never overwritten unapproved) and is listed again only when the kit changes again
+      plan.refresh.push({ to, record: sha(content) });
+      plan.copy.push({ from, to, content, edited: true, listed: false });
+      continue;
+    }
     if (cur && !merged) {
       // setup wrote this file and it changed since: the user's edit, overwritten only when its path is approved, never a conflict (설계서 4.4)
-      if (installed[to] && installed[to] !== sha(cur)) {
+      if (installed[to] && !recorded(installed[to], cur)) {
         const notice = rel === MODEL_TABLE && !hasPmRow(cur.toString('utf8'), pm)
           ? `${MODEL_TABLE}는 사용자가 고친 파일이라 건너뛰었다. \`product-manager | 기획\` 행이 없거나 고른 값 ${pm.model}/${pm.effort}와 다르다. 0.5.1에서 올리는 중이면 agent-author의 "0.5.1 프로젝트 옮기기"대로 표를 직접 옮긴다.`
           : undefined;
         // listed only when the kit has something new since the record
-        plan.copy.push({ from, to, content, edited: true, listed: sha(content) !== installed[to], notice });
+        plan.copy.push({ from, to, content, edited: true, listed: !recorded(installed[to], content), notice });
         continue;
       }
       plan.conflict.push(to);
@@ -358,8 +380,8 @@ export function planInstall(templateDir, codexDir, target, answers, ins, choices
     plan.copy.push({ from, to, content });
   }
   plan.retire = RETIRED.filter((p) => existsSync(join(target, p))).map((path) => {
-    const recorded = installed[path];
-    return { path, state: !recorded ? 'untracked' : recorded === sha(readFileSync(join(target, path))) ? 'unchanged' : 'modified' };
+    const hash = installed[path];
+    return { path, state: !hash ? 'untracked' : recorded(hash, readFileSync(join(target, path))) ? 'unchanged' : 'modified' };
   });
   plan.stale = chosen.filter((id) => !applied.includes(id));
   return plan;
@@ -376,6 +398,7 @@ export function applyInstall(plan, opts = { approve: [] }) {
   const skipped = [...plan.skip];
   const files = readRecord(plan.target);
   const routed = [];
+  for (const r of plan.refresh ?? []) files[r.to] = r.record;
   for (const p of plan.patch ?? []) {
     if (approve.includes(p.to) && plan.copy.some((c) => c.to === p.to)) continue; // the approved whole file is written below
     writeFileSync(join(plan.target, p.to), p.content);
@@ -412,7 +435,7 @@ export function applyInstall(plan, opts = { approve: [] }) {
     delete files[path];
     retired.push(path);
   }
-  if (written.length || retired.length || routed.length) {
+  if (written.length || retired.length || routed.length || plan.refresh?.length) {
     mkdirSync(join(plan.target, '.claude'), { recursive: true });
     writeFileSync(join(plan.target, INSTALL_RECORD), json({ files }));
   }
@@ -441,8 +464,8 @@ function syncAgents(target, names, approve = []) {
     const content = `name = ${JSON.stringify(name)}\ndescription = ${JSON.stringify(description)}\ndeveloper_instructions = ${JSON.stringify(match[3])}\n`;
     if (existsSync(path)) {
       const current = readFileSync(path);
-      if (current.equals(Buffer.from(content))) continue;
-      if (files[to] !== sha(current)) plan.conflict.push(to);
+      if (sameText(current, content)) continue;
+      if (!recorded(files[to], current)) plan.conflict.push(to);
     }
     plan.copy.push({ from, to, content });
   }
@@ -520,7 +543,7 @@ function main(argv) {
     if (!PM_EFFORTS.includes(pm.effort)) throw new Error(`pm.effort는 ${PM_EFFORTS.join(', ')} 중 하나다`);
     const list = (k) => (opt(k) ?? '').split(',').map((s) => s.trim()).filter(Boolean);
     const approve = list('--approve');
-    const r = applyInstall(planInstall(TEMPLATE, CODEX, target, answers, inspect(target, DEPS), { routing: list('--routing') }), { approve });
+    const r = applyInstall(planInstall(TEMPLATE, CODEX, target, answers, inspect(target, DEPS), { routing: list('--routing'), merged: list('--merged') }), { approve });
     if (answers.codex && r.conflicts.length) {
       r.skipped.push({ to: '.codex/agents/', reason: '설치 충돌 해결 뒤 역할 동기화' });
     } else if (answers.codex) {
@@ -536,7 +559,7 @@ function main(argv) {
     console.log(JSON.stringify(r, null, 2));
     return r.conflicts.length ? 2 : 0;
   }
-  console.log('usage: setup.mjs inspect|install|verify|sync-agent --target <dir> [--answers <json>] [--approve <path,...>] [--routing <id,...>] [--agent <name>]');
+  console.log('usage: setup.mjs inspect|install|verify|sync-agent --target <dir> [--answers <json>] [--approve <path,...>] [--merged <path,...>] [--routing <id,...>] [--agent <name>]');
   return 1;
 }
 
