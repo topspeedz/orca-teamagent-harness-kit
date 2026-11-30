@@ -867,8 +867,8 @@ async function execute(cmd, o, deps) {
       catch (err) { return fail(err.message); }
     }
     if (wt) {
-      let ledger, merged;
-      try { ledger = deps.read(o.ledger); merged = mergeNode(git, e.branch, `merge ${o.id}: ${e.title}`); } catch (err) { return refuse(err.message); }
+      let merged;
+      try { merged = mergeNode(git, e.branch, `merge ${o.id}: ${e.title}`); } catch (err) { return refuse(err.message); }
       if (!merged.ok) {
         const cause = `병합 충돌: ${merged.conflicts.join(', ')}`;
         try { return { code: 1, out: { id: o.id, ok: false, cause, failed: [cause], notes: verdict.notes, ...failTask(m, e, cause) } }; }
@@ -877,9 +877,12 @@ async function execute(cmd, o, deps) {
       // from here the merge exists: a write failure is not the Task's failure (code 2), and the map goes first so a re-run can repair the ledger
       Object.assign(e, { merged: true, commit: merged.commit });
       try { saveMap(m); } catch (err) { return refuse(`병합은 됐다: ${merged.commit} — 대응표에 적지 못했다(${err.message}); 대응표에 merged와 commit을 직접 적는다`); }
-      const before = new Map(readLedger(ledger).defects.map((d) => [d.id, d.source]));
-      try { deps.write(o.ledger, addSnapshot(addDefects(ledger, { source: o.id, round: currentRound(m), defects }), o.id, merged.commit)); }
-      catch (err) { return refuse(`병합은 됐다: ${merged.commit} — 장부에 적지 못했다(${err.message}); settle을 다시 돌린다`); }
+      let before;
+      try {
+        const ledger = deps.read(o.ledger);
+        before = new Map(readLedger(ledger).defects.map((d) => [d.id, d.source]));
+        deps.write(o.ledger, addSnapshot(addDefects(ledger, { source: o.id, round: currentRound(m), defects }), o.id, merged.commit));
+      } catch (err) { return refuse(`병합은 됐다: ${merged.commit} — 장부에 적지 못했다(${err.message}); settle을 다시 돌린다`); }
       return { code: 0, out: { id: o.id, ok: true, checked: verdict.checked, notes: verdict.notes, commit: merged.commit, scope,
         defects: { added: defects.map((d) => d.id).filter((id) => !before.has(id)), existing: defects.filter((d) => before.has(d.id)).map((d) => ({ id: d.id, source: before.get(d.id) })) } } };
     }

@@ -2636,4 +2636,16 @@ await ta(async () => {
   assert.equal(code, 2);
   assert.match(JSON.stringify(out), /브랜치 없는 체크아웃/);
 });
+
+// 5-19. the merge and the map save succeed but the ledger cannot be read: code 2, merged is recorded, the Task is not failed.
+await ta(async () => {
+  const f = await settlingWt();
+  delete f.fs['ledger.md'];
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 2, JSON.stringify(out));
+  assert.match(out.error, /^병합은 됐다: m1/);
+  assert.equal(f.map().tasks.T01.merged, true);
+  assert.equal(f.map().tasks.T01.commit, 'm1');
+  assert.equal(f.count('task-update'), 0);
+});
 console.log(`orca-launch.check: ${passed} passed`);
