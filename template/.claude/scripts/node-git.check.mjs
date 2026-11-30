@@ -9,7 +9,7 @@ import {
   prepareWorktree, showFile, startIntegration, tip,
 } from './node-git.mjs';
 
-const PHASE = ['2026', '01', '01-demo'].join('-'); // split so template-lint's date rule does not match
+const PHASE = 'phase-a';
 const INT = `phase/${PHASE}`;
 const NODE = nodeBranch(PHASE, 'T01');
 let passed = 0;
