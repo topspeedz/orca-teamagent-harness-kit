@@ -2257,4 +2257,84 @@ await ta(async () => {
   assert.equal(f.map().mode, 'worktree');
   assert.equal(f.map().integration.branch, 'phase/phase-a');
 });
+// ---- worktree mode: worker makes one worktree and branch per node ----
+async function nodeRun(created = { ok: true, result: { worktree: { path: 'W:/wt/T01', branch: 'refs/heads/node/phase-a/T01' } } }, { mode = 'worktree', prepared = { copied: [], missing: [], install: 'skipped' } } = {}) {
+  const f = withGit(fakeDag(), cleanGit);
+  await execMode(f, '--mode', mode);
+  await main(reg('T01', 'a.md'), f.deps);
+  f.order = [];
+  const orca = f.deps.orca, git = f.deps.git;
+  f.deps.orca = (args) => {
+    f.order.push(args.slice(0, 2).join(' '));
+    if (args[0] === 'worktree') { f.calls.push(args); return { status: 0, stdout: JSON.stringify(created), stderr: '' }; }
+    return orca(args);
+  };
+  f.deps.git = (args, cwd) => { f.order.push(args[0]); return git(args, cwd); };
+  f.deps.prepare = () => { f.order.push('prepare'); return prepared; };
+  return f;
+}
+
+// 4-1. shared: the worker starts in the current folder and no worktree is created.
+await ta(async () => {
+  const f = await nodeRun(undefined, { mode: 'shared' });
+  assert.equal((await main(go('T01'), f.deps)).code, 0);
+  assert.equal(val(f.call('worker-start'), '--worktree'), `path:${process.cwd()}`);
+  assert.equal(f.calls.some((a) => a[0] === 'worktree'), false);
+});
+
+// 4-2. worktree: create from the integration branch, prepare, then start there.
+await ta(async () => {
+  const f = await nodeRun();
+  const r = await main(go('T01'), f.deps);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  const c = f.calls.find((a) => a[0] === 'worktree');
+  assert.equal(val(c, '--branch'), 'node/phase-a/T01');
+  assert.equal(val(c, '--base-branch'), 'phase/phase-a');
+  assert.equal(val(c, '--setup'), 'skip');
+  assert.equal(val(f.call('worker-start'), '--worktree'), 'path:W:/wt/T01');
+  assert.equal(f.map().tasks.T01.branch, 'node/phase-a/T01');
+  assert.equal(f.map().tasks.T01.worktree, 'W:/wt/T01');
+  const at = (s) => f.order.indexOf(s);
+  assert.ok(at('worktree create') < at('prepare') && at('prepare') < at('orchestration worker-start'), f.order.join());
+});
+
+// 4-3. the memo, the spec copy and the brief are committed before the worker starts.
+await ta(async () => {
+  const f = await nodeRun();
+  f.fs['_workspace/_run/phase-a/spec/T01.memo.md'] = '메모';
+  await main(go('T01'), f.deps);
+  const commit = f.gitCalls.findLast((a) => a[0] === 'commit');
+  for (const p of ['docs/history/phase-a/spec/T01.memo.md', 'docs/history/phase-a/spec/a.md', 'docs/history/phase-a/brief.md']) assert.ok(commit.includes(p), p);
+  assert.ok(f.order.lastIndexOf('commit') < f.order.indexOf('orchestration worker-start'));
+});
+
+// 4-4. a retry makes a new branch; the map records the branch Orca reports.
+await ta(async () => {
+  const f = await nodeRun({ ok: true, result: { worktree: { path: 'W:/wt/T01r', branch: 'refs/heads/node/phase-a/T01-r2-1' } } });
+  await main(go('T01'), f.deps);
+  f.tasks.get(f.map().tasks.T01.orca).status = 'failed';
+  const r = await main(go('T01', '--retry'), f.deps);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  const c = f.calls.findLast((a) => a[0] === 'worktree');
+  assert.equal(val(c, '--branch'), 'node/phase-a/T01-r2');
+  assert.equal(f.map().tasks.T01.branch, 'node/phase-a/T01-r2-1');
+});
+
+// 4-5. worktree create fails: no worker, no dispatch.
+await ta(async () => {
+  const f = await nodeRun({ ok: false, error: { message: 'no' } });
+  const r = await main(go('T01'), f.deps);
+  assert.equal(r.code, 1);
+  assert.equal(f.count('worker-start'), 0);
+  assert.equal(f.map().tasks.T01.dispatch, null);
+});
+
+// 4-6. prepare fails: no worker.
+await ta(async () => {
+  const f = await nodeRun(undefined, { prepared: { copied: [], missing: [], install: 'failed' } });
+  const r = await main(go('T01'), f.deps);
+  assert.equal(r.code, 1);
+  assert.match(JSON.stringify(r.out), /워크트리 준비 실패/);
+  assert.equal(f.count('worker-start'), 0);
+});
 console.log(`orca-launch.check: ${passed} passed`);

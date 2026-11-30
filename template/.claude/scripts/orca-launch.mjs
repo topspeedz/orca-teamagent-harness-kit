@@ -24,7 +24,7 @@
 //   node .claude/scripts/orca-launch.mjs actual --map <map>
 // stdout: one JSON receipt. Never stops or relaunches a worker whose turn start was not observed.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, realpathSync, renameSync, linkSync, unlinkSync, rmdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, realpathSync, renameSync, copyFileSync, linkSync, unlinkSync, rmdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, basename, dirname, resolve, posix } from 'node:path';
@@ -38,7 +38,7 @@ import { readLedger, fixAllowed, currentRound, parseDefects, addDefects, addSnap
 import { judge } from './report-check.mjs';
 import { take as takeTree, defaultGit } from './tree-snapshot.mjs';
 import { readRoster } from './roster.mjs';
-import { startIntegration, commitRecords, abandonIntegration, recordsDir } from './node-git.mjs';
+import { startIntegration, commitRecords, abandonIntegration, recordsDir, nodeBranch, prepareWorktree } from './node-git.mjs';
 
 // P8: Codex runs project hooks only after a human trusts them, so Codex workers get the hook's seven lines in the spec instead.
 export const HOOK_PATH = '.claude/hooks/worker-intake-context.mjs';
@@ -663,12 +663,42 @@ async function execute(cmd, o, deps) {
     }
     const refusal = approved && launchRefusal(m, o.map, approval, approved,st[o.id]?.spec ?? '');
     if (refusal) return fail(refusal);
+    let nodeWorktree = worktree, nodeReceipt, nodeSetup;
+    if (m.mode === 'worktree') {
+      // one worktree and branch per node; nothing is saved and no worker starts unless every step passes
+      try {
+        const dir = recordsDir(m.phase);
+        const from = [[join(dirname(o.map), 'brief.md'), `${dir}/brief.md`], [e.spec, `${dir}/spec/${basename(e.spec)}`],
+          [`_workspace/_run/${m.phase}/spec/${o.id}.memo.md`, `${dir}/spec/${o.id}.memo.md`]];
+        const paths = [];
+        for (const [src, to] of from) {
+          const text = src.endsWith('.memo.md') ? io.optional(src) : deps.read(src);
+          if (text === null) continue;
+          deps.write(to, text); paths.push(to);
+        }
+        commitRecords(deps.git, paths, `records: ${m.phase} ${o.id}`);
+        const n = e.attempts?.length ? e.attempts.length + 1 : e.branch ? 2 : 1;
+        const branch = nodeBranch(m.phase, o.id, n);
+        const made = call(['worktree', 'create', '--name', `${m.phase}-${o.id}${n > 1 ? `-r${n}` : ''}`, '--repo', worktree,
+          '--branch', branch, '--base-branch', m.integration.branch, '--setup', 'skip']);
+        const wt = made.result?.worktree;
+        if (!wt?.path) return fail(`워크트리 생성 실패: ${made.error?.message ?? '경로 없음'}`);
+        const setupText = io.optional('.claude/worktree-setup.json');
+        const prepared = deps.prepare(process.cwd(), wt.path, setupText ? JSON.parse(setupText) : { install: '', copy: [] });
+        if (prepared.install === 'failed') return fail('워크트리 준비 실패: 설치 명령이 실패했다', { id: o.id, worktree: wt.path });
+        nodeWorktree = `path:${wt.path}`;
+        nodeReceipt = { branch: String(wt.branch ?? branch).replace(/^refs\/heads\//, ''), worktree: wt.path };
+        nodeSetup = prepared;
+      } catch (err) { return fail(err.message); }
+      Object.assign(e, nodeReceipt);
+      saveMap(m);
+    }
     const previous = e.attempts?.findLast(a => a.dispatch && a.dispatch === e.dispatch);
     if (o.retry && previous?.turnStarted) previous.failed = true;
     const attempt = approved?.routing && prepareAttempt(approved, approval, e, st[o.id].spec, authoredSpec(st[o.id].spec, e.review, o.id));
     const use = attempt?.requested ?? e;
     const title = tabTitle({ bracket: o.bracket, agent: e.agent, model: use.model, effort: use.effort, does: o.does });
-    const args = workerStartArgs({ row: use, run: m.run, task: e.orca, displayName: title, worktree });
+    const args = workerStartArgs({ row: use, run: m.run, task: e.orca, displayName: title, worktree: nodeWorktree });
     if (attempt) saveMap(m);
     if (o.retry) {
       // measured: --retry-of takes only a failed attempt; an attempt the worker reported as a success is reopened instead
@@ -686,7 +716,7 @@ async function execute(cmd, o, deps) {
       const planId = Object.fromEntries(Object.entries(m.tasks).map(([id, t]) => [t.orca, id]));
       return fail(`기동 거부: ${res.error.message}`, { id: o.id, code: res.error.code, unmet: (res.error.data?.unmetDependencies ?? []).map((x) => planId[x] ?? x) });
     }
-    return { code: attempt && !out.matched ? 1 : code, out: { id: o.id, version: approval?.version ?? e.version, ...out, ...(attempt ? { routing: attempt } : {}) } };
+    return { code: attempt && !out.matched ? 1 : code, out: { id: o.id, version: approval?.version ?? e.version, ...out, ...(nodeReceipt ? { ...nodeReceipt, ...(nodeSetup.missing.length ? { missing: nodeSetup.missing } : {}) } : {}), ...(attempt ? { routing: attempt } : {}) } };
   }
 
   if (cmd === 'ready') {
@@ -1049,6 +1079,11 @@ const deps = {
   },
   now: () => new Date().toISOString(),
   git: (args, cwd) => spawnSync('git', args, { ...opts, cwd }),
+  prepare: (root, wt, config) => prepareWorktree(root, wt, config, {
+    exists: existsSync,
+    copy: (from, to) => { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); },
+    shell: (c, cwd) => spawnSync(c, { cwd, shell: true, encoding: 'utf8' }),
+  }),
 };
 
 // realpath on both sides: run through a junction or symlink, main must still run
