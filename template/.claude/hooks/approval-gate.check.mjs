@@ -127,4 +127,15 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
+// node branch: a worker commits there and does not merge, move branches or push
+const NODE = 'node/phase-a/T01';
+for (const c of ['git merge phase/x', 'git switch main', 'git checkout main', 'git rebase main', 'git push origin HEAD', 'git worktree add ../x', 'cd x && git merge y', 'bash -c "git merge y"']) {
+  assert.match(decide(bash(c), [], NODE)?.deny ?? '', /노드 브랜치/, c); n++;
+}
+for (const c of ['git checkout -- src/a.mjs', 'git restore src/a.mjs', 'git commit -m x', 'git add -A', 'git status', 'git log']) {
+  assert.equal(decide(bash(c), [], NODE), null, c); n++;
+}
+for (const b of ['phase/p', 'main', null]) { assert.equal(decide(bash('git merge y'), [], b), null); n++; }
+assert.match(decide(bash('git merge y', 'default'), [], NODE).deny, /노드 브랜치/); n++;
+
 console.log(`approval-gate.check: ${n} passed`);

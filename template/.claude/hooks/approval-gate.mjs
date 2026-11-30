@@ -3,6 +3,7 @@
 // The project's list is approval-gate.config.json `prefixes`; force push is always on it (see FORCE below).
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const ASKED_MODES = ['default', 'acceptEdits', 'plan'];
 
@@ -94,9 +95,29 @@ function forcePush(command) {
   });
 }
 
+// A worker on a node branch commits there and nowhere else: merging and moving branches are the coordinator's.
+// `git checkout -- <path>` only restores files, so it stays allowed.
+const NODE_BLOCK = /^git\s+(?:merge|rebase|switch|push|worktree)\b|^git\s+checkout\b(?!.*\s--\s)/;
+function nodeBlocked(command) {
+  for (const piece of pieces(command)) {
+    const p = bare(piece);
+    const inner = p.match(SHELL_C);
+    const hit = inner && nodeBlocked(inner[1].trim().replace(/^(["'])([\s\S]*)\1$/, '$2'));
+    if (hit) return hit;
+    const g = p.replace(GIT_OPTS, 'git');
+    if (NODE_BLOCK.test(g)) return g.split(/\s+/).slice(0, 2).join(' ');
+  }
+  return null;
+}
+
 const ASK = 'Orca 워커면 orca orchestration ask로 코디네이터에게 올리고, 아니면 사용자에게 묻는다.';
 
-export function decide(payload, prefixes) {
+// branch: the current branch of the session's folder, or null when unknown.
+export function decide(payload, prefixes, branch = null) {
+  if (branch?.startsWith('node/') && typeof payload?.tool_input?.command === 'string') {
+    const hit = nodeBlocked(payload.tool_input.command);
+    if (hit) return { deny: `노드 브랜치에서는 ${hit}를 쓰지 않는다. 병합과 브랜치 바꾸기는 코디네이터가 한다. ${ASK}` };
+  }
   // no project prefix and no readable command: nothing to judge, as before the force-push rule
   if (!prefixes?.length && typeof payload?.tool_input?.command !== 'string') return null;
   if (!payload || typeof payload !== 'object') return { deny: 'approval-gate: 입력을 해석하지 못했다(fail-closed).' };
@@ -115,7 +136,12 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   try { prefixes = JSON.parse(readFileSync(new URL('./approval-gate.config.json', import.meta.url), 'utf8')).prefixes ?? []; } catch {}
   let payload = null;
   try { payload = JSON.parse(readFileSync(0, 'utf8')); } catch {}
-  const verdict = decide(payload, prefixes);
+  let branch = null;
+  if (typeof payload?.cwd === 'string') {
+    const r = spawnSync('git', ['-C', payload.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' });
+    if (r.status === 0 && r.stdout.trim() !== 'HEAD') branch = r.stdout.trim();
+  }
+  const verdict = decide(payload, prefixes, branch);
   if (verdict) console.log(JSON.stringify({ hookSpecificOutput: {
     hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: verdict.deny } }));
   process.exit(0);

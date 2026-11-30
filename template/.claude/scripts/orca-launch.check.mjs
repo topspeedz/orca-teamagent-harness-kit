@@ -2659,4 +2659,36 @@ await ta(async () => {
   const bad = WLEDGER.replace('| --- | --- | --- | --- | --- | --- |\n', '| --- | --- | --- | --- | --- | --- |\n| X-1 | T00 | ??? | e | 1 | 열림 |\n');
   await ledgerRefused(await settlingWt({ ledger: bad }));
 });
+// 6. register --add: a node outside the approved plan joins the Run without a new plan version.
+const addSpec = '[역할: frontend]\nTask: U01 여백 고침\n배정: frontend / 구현 (claude opus/medium)';
+const adding = async () => {
+  const f = fakeDag({ fileOver: { 'u.md': addSpec } });
+  await execRun(f);
+  await main(reg('T01', 'a.md', '--edits', 'src/'), f.deps);
+  return f;
+};
+const ADD = ['--add', 'tweak', '--basis', '여백을 조금 더', '--agent', 'frontend', '--unit', '구현'];
+await ta(async () => {
+  const f = await adding();
+  assert.equal((await main(reg('U01', 'u.md'), f.deps)).code, 1); // not in the plan, no --add
+  const r = await main(reg('U01', 'u.md', ...ADD, '--edits', 'src/ui/'), f.deps);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  assert.equal(f.map().tasks.U01.added.kind, 'tweak');
+  assert.equal(JSON.parse(f.fs['approved-plan.v1.added.json'])[0].id, 'U01');
+  // launches like any registered Task, and a tweak is not a fix round
+  assert.equal((await main(go('U01'), f.deps)).code, 0);
+  assert.ok(f.call('worker-start'));
+});
+await ta(async () => {
+  const f = await adding();
+  const refused = async (...args) => { const r = await main(reg('U01', 'u.md', ...args), f.deps); assert.equal(r.code, 1); return JSON.stringify(r.out); };
+  assert.match(await refused(...ADD, '--edits', 'lib/'), /승인된 편집 범위 밖/);
+  assert.match(await refused(...ADD), /편집 범위가 있어야/);
+  assert.match(await refused('--add', 'tweak', '--agent', 'frontend', '--unit', '구현', '--edits', 'src/'), /근거가 없다/);
+  assert.match(await refused('--add', 'refactor', '--basis', 'x', '--agent', 'frontend', '--unit', '구현', '--edits', 'src/'), /fix, test-update, doc-fix, tweak/);
+  assert.match(await refused('--add', 'fix', '--basis', 'X-H-9', '--agent', 'frontend', '--unit', '구현', '--edits', 'src/'), /장부를 읽을 수 없음|수정에 넣을 수 없는 결함/);
+  assert.equal(f.map().tasks.U01, undefined);
+  const dup = await main(reg('T02', 'b.md', ...ADD, '--edits', 'src/'), f.deps);
+  assert.match(JSON.stringify(dup.out), /승인 계획에 있는 Task다/);
+});
 console.log(`orca-launch.check: ${passed} passed`);

@@ -12,6 +12,7 @@
 // Tasks registered in Orca (the coordinator's execution Run; <map> is _workspace/_run/<phase>/orca-tasks.json):
 //   node .claude/scripts/orca-launch.mjs exec-run --phase <phase> --map <map> --approval <approved-plan.v1.json> [--mode worktree|shared] [--records <경로,…>]   (worktree: starts phase/<phase> and commits the plan records; default worktree when git is available)
 //   node .claude/scripts/orca-launch.mjs register --map <map> --id <T01> --spec-file <p> [--deps T01,T02] [--override-reason <원문>] [--edits <경로,…>] [--resource <gpu,blender,…>]
+//   node .claude/scripts/orca-launch.mjs register --map <map> --id <U01> --spec-file <p> --add <fix|test-update|doc-fix|tweak> --basis <결함 ID 또는 요청 원문> --agent <a> --unit <u> --edits <경로,…> [--assessment <json>] [--deps T01]   (a node added during the Run; no new plan version)
 //   node .claude/scripts/orca-launch.mjs worker --map <map> --id <T01> --bracket <b> --does <d> [--assessment <json>] [--retry]
 //   node .claude/scripts/orca-launch.mjs ready --map <map>
 //   node .claude/scripts/orca-launch.mjs launchable --map <map> [--slots 8]   (register takes --edits <paths,> --resource <gpu,blender>)
@@ -119,7 +120,7 @@ const OPTIONS = Object.fromEntries([
   ...['agent', 'unit', 'spec-file', 'bracket', 'does', 'run', 'task', 'override-reason', 'phase', 'backlog',
     'map', 'id', 'deps', 'cause', 'question', 'resolution', 'edits', 'resource', 'slots', 'reason',
     'version', 'plan', 'dag', 'review', 'response', 'standing', 'approval', 'legacy-map', 'assessment',
-    'inbox', 'state', 'timeout-ms', 'dispatch', 'report', 'ledger', 'expect', 'outcome', 'round-cap', 'mode', 'records'].map((k) => [k, { type: 'string' }]),
+    'inbox', 'state', 'timeout-ms', 'dispatch', 'report', 'ledger', 'expect', 'outcome', 'round-cap', 'mode', 'records', 'add', 'basis'].map((k) => [k, { type: 'string' }]),
   ...['retry', 'once', 'last'].map((k) => [k, { type: 'boolean' }]),
 ]);
 // What wakes a wait. heartbeat is left out; status stays, since it carries the user's instruction to a waiting coordinator.
@@ -127,6 +128,7 @@ const WAKE_TYPES = 'worker_done,escalation,question,status';
 const fail = (error, extra = {}) => ({ code: 1, out: { error, ...extra } });
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // phase name or backlog ID as a whole token of the objective (`phase-a` must not match `phase-ab`)
+const ADD_KINDS = ['fix', 'test-update', 'doc-fix', 'tweak'];
 const csv = (s) => (s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 const hasToken = (text, token) => new RegExp(`(^|[\\s\\[,])${escapeRe(token)}($|[\\s\\],])`).test(text);
 // `cmd` as a whole command in `text`: `npm test` and `npm test 통과` count; `npm test -- a.test.ts` (narrower) and `pnpm test` do not.
@@ -325,6 +327,8 @@ async function execute(cmd, o, deps) {
     const record = loadApproval(path, io, o.map);
     if (record.legacyRun && record.legacyRun !== m.run) throw new Error('복원 기록의 Run 불일치');
     if (m.approval && m.review && m.review !== record.review) throw new Error('Run에 기록한 승인 해시와 다름');
+    // nodes added during the Run (register --add) carry their own row in the map
+    for (const [tid, t] of Object.entries(m.tasks)) if (t.added && !record.tasks[tid]) record.tasks[tid] = t;
     return record;
   };
   const checkedSpec = (spec, id, approved, overrideReason) => {
@@ -552,6 +556,38 @@ async function execute(cmd, o, deps) {
       if (old?.orca) return { code: 0, out: { id: o.id, orca: old.orca, existing: true } };
       return fail('미등록 구 Task의 당시 승인 근거가 필요함');
     }
+    let added = null;
+    if (o.add) {
+      // Fix, test-update, doc-fix and user-tweak nodes join a running plan without a new plan version.
+      if (!ADD_KINDS.includes(o.add)) return fail(`--add는 ${ADD_KINDS.join(', ')} 가운데 하나`);
+      if (approval.tasks[o.id] && !old?.added) return fail('승인 계획에 있는 Task다');
+      if (!o.basis?.trim()) return fail('추가 노드의 근거가 없다 — --basis <결함 ID 또는 요청 원문>');
+      if (!o.agent || !o.unit) return fail('추가 노드는 --agent와 --unit이 필요하다');
+      const edits = csv(o.edits).map(p => posix.normalize(p.replaceAll('\\', '/')));
+      if (!edits.length) return fail('추가 노드는 편집 범위가 있어야 한다');
+      const scope = Object.values(m.tasks).filter(t => !t.added).flatMap(t => t.edits ?? []);
+      const outside = edits.filter(p => !scope.some(a => p.startsWith(a)));
+      if (outside.length) return fail('승인된 편집 범위 밖: ' + outside.join(', '));
+      const selection = parseTable(deps.read(TABLE_PATH));
+      let table = matchRow(selection.rows, o.agent, o.unit)?.row;
+      if (!table) return fail(`모델 표에 (${o.agent}, ${o.unit}) 줄이 없음`);
+      if (!isFixed(table)) {
+        if (!o.assessment) return fail('산정 행은 점수가 필요함 — --assessment <JSON>을 지정한다');
+        const r = assessRouting(JSON.parse(deps.read(o.assessment)).input, table.runtime, table.runtime === 'codex' ? choices(selection.codex).codex : {}, deps.classify);
+        table = { ...table, model: r.model, effort: r.effort };
+      }
+      const round = currentRound(m);
+      if (o.add === 'fix') {
+        let ledger;
+        try { ledger = readLedger(deps.read(join(dirname(o.map), 'ledger.md'))); } catch { return fail('장부를 읽을 수 없음'); }
+        const allowed = fixAllowed(ledger, csv(o.basis));
+        if (!allowed.ok) return fail('수정에 넣을 수 없는 결함: ' + allowed.refused.map(x => `${x.id}(${x.reason})`).join(', '));
+        if (round >= 3 && !ledger.decisions.some(d => d.startsWith(`수정 ${round}회차 승인`))) return fail(`수정 ${round}회차는 사용자 승인이 필요하다 — 장부 ## 결정에 '수정 ${round}회차 승인 | <원문>' 줄`);
+      }
+      added = { kind: o.add, basis: o.basis.trim(), at: deps.now() };
+      approval.tasks[o.id] = { agent: o.agent, unit: o.unit, runtime: table.runtime, model: table.model, effort: table.effort ?? null,
+        overrideReason: null, deps: csv(o.deps).sort(), ...(o.add === 'fix' ? { kind: 'fix', round } : {}) };
+    }
     const row = approval.tasks[o.id], reason = o['override-reason'] ?? null;
     checkedSpec(deps.read(o['spec-file']), o.id, row, reason);
     if (o.deps !== undefined && JSON.stringify(csv(o.deps).sort()) !== JSON.stringify(row.deps)) return fail('승인 DAG 의존과 다름');
@@ -571,8 +607,14 @@ async function execute(cmd, o, deps) {
     }
     if (old) return { code: 0, out: { id: o.id, orca: old.orca, existing: true } };
     const result = registerTask(m, o.id, approval, o['spec-file'], reason, csv(o.edits), csv(o.resource));
-    m.tasks[o.id] = result.entry;
+    m.tasks[o.id] = added ? { ...result.entry, added } : result.entry;
     saveMap(m);
+    if (added && m.approval) {
+      // the approved plan file is hash-bound, so added nodes are listed beside it
+      const log = m.approval.replace(/\.json$/, '.added.json');
+      const list = JSON.parse(io.optional(log) ?? '[]');
+      deps.write(log, `${JSON.stringify([...list, { id: o.id, ...added, ...row, edits: csv(o.edits) }], null, 2)}\n`);
+    }
     // A Task registered after its inputs finished is made ready here; Orca's own readiness at creation is not measured.
     // The status comes from Orca's listing, not the create receipt, which may not carry one.
     let status = result.status;
