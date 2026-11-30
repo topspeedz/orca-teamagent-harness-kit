@@ -255,8 +255,6 @@ node "<플러그인 디렉터리>/skills/setup/scripts/setup.mjs" verify --targe
 
 Codex를 함께 쓰면 새 스킬마다 같은 이름의 포인터 `.agents/skills/<스킬>/SKILL.md`를 만들고, 고친 역할별로 `node "<플러그인 디렉터리>/skills/setup/scripts/setup.mjs" sync-agent --target . --agent <이름>`을 실행한다.
 
-작성된 예제는 `examples/dev-team`에 있다. 의존성 없는 Node 프로젝트에서 `node --test`로 일하는 `frontend`와 `backend`의 스킬 `frontend-dev`, `backend-dev`를 채우고 명단의 편집 범위를 정한 본보기다. `setup` skill은 이 디렉터리를 설치하지 않는다. 사용하려면 그 디렉터리의 `README.md`에 적힌 순서대로 프로젝트에 직접 넣는다.
-
 ### 3. 작업 요청
 
 창구(평소의 Claude Code 세션)에 요청하면 `AGENTS.md`의 규모별 라우팅 규칙에 따라 처리된다.

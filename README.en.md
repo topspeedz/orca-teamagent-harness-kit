@@ -257,8 +257,6 @@ For a new agent, copy the agent template `docs/harness/templates/agent.md` to `.
 
 If the project uses Codex, add a pointer `.agents/skills/<skill>/SKILL.md` with the same name for each new skill, and run `node "<plugin directory>/skills/setup/scripts/setup.mjs" sync-agent --target . --agent <name>` for each role you changed.
 
-A completed example is in `examples/dev-team`: in a dependency-free Node project that works with `node --test`, it fills the `frontend-dev` and `backend-dev` skills and sets the roster's edit scopes for `frontend` and `backend`. The `setup` skill does not install this directory. To use it, follow the steps in that directory's `README.md`.
-
 ### 3. Send work
 
 Requests to the front desk (your regular Claude Code session) are routed by the size rules in `AGENTS.md`.
