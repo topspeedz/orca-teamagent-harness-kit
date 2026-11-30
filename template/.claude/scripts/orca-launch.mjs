@@ -663,7 +663,7 @@ async function execute(cmd, o, deps) {
     }
     const refusal = approved && launchRefusal(m, o.map, approval, approved,st[o.id]?.spec ?? '');
     if (refusal) return fail(refusal);
-    let nodeWorktree = worktree, nodeReceipt, nodeSetup;
+    let nodeWorktree = worktree, nodeReceipt, nodeSetup, createdPath;
     if (m.mode === 'worktree') {
       // one worktree and branch per node; nothing is saved and no worker starts unless every step passes
       try {
@@ -683,13 +683,19 @@ async function execute(cmd, o, deps) {
           '--branch', branch, '--base-branch', m.integration.branch, '--setup', 'skip']);
         const wt = made.result?.worktree;
         if (!wt?.path) return fail(`워크트리 생성 실패: ${made.error?.message ?? '경로 없음'}`);
+        createdPath = wt.path;
         const setupText = io.optional('.claude/worktree-setup.json');
         const prepared = deps.prepare(process.cwd(), wt.path, setupText ? JSON.parse(setupText) : { install: '', copy: [] });
-        if (prepared.install === 'failed') return fail('워크트리 준비 실패: 설치 명령이 실패했다', { id: o.id, worktree: wt.path });
+        if (prepared.install === 'failed') throw new Error('워크트리 준비 실패: 설치 명령이 실패했다');
         nodeWorktree = `path:${wt.path}`;
         nodeReceipt = { branch: String(wt.branch ?? branch).replace(/^refs\/heads\//, ''), worktree: wt.path };
         nodeSetup = prepared;
-      } catch (err) { return fail(err.message); }
+      } catch (err) {
+        if (!createdPath) return fail(err.message);
+        // the worker has not started, so this call still owns the worktree it created
+        const rm = call(['worktree', 'rm', '--worktree', `path:${createdPath}`, '--force', '--delete-branch']);
+        return fail(`${err.message} — ${rm.ok === false ? `워크트리가 ${createdPath}에 남아 있다` : '워크트리를 지웠다'}`, { id: o.id });
+      }
       Object.assign(e, nodeReceipt);
       saveMap(m);
     }

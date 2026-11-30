@@ -2336,5 +2336,18 @@ await ta(async () => {
   assert.equal(r.code, 1);
   assert.match(JSON.stringify(r.out), /워크트리 준비 실패/);
   assert.equal(f.count('worker-start'), 0);
+  assert.match(JSON.stringify(r.out), /워크트리를 지웠다/);
+  const rm = f.calls.find((a) => a[0] === 'worktree' && a[1] === 'rm');
+  assert.equal(val(rm, '--worktree'), 'path:W:/wt/T01');
+  assert.ok(rm.includes('--force') && rm.includes('--delete-branch'));
+  const t = f.map().tasks.T01;
+  assert.equal(t.branch ?? t.worktree ?? t.dispatch ?? null, null);
+});
+
+// 4-7. worktree create fails: nothing to remove.
+await ta(async () => {
+  const f = await nodeRun({ ok: false, error: { message: 'no' } });
+  await main(go('T01'), f.deps);
+  assert.equal(f.calls.some((a) => a[0] === 'worktree' && a[1] === 'rm'), false);
 });
 console.log(`orca-launch.check: ${passed} passed`);
