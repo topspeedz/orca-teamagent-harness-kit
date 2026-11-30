@@ -12,8 +12,8 @@ export function currentBranch(git) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-export function dirtyTracked(git) {
-  const r = git(['status', '--porcelain', '-z', '--untracked-files=no']);
+function statusPaths(git, extra) {
+  const r = git(['status', '--porcelain', '-z', ...extra]);
   if (r.status !== 0) throw new Error(`git status 실패: ${r.stderr.trim()}`);
   const entries = lines(r.stdout);
   const out = [];
@@ -23,6 +23,8 @@ export function dirtyTracked(git) {
   }
   return out;
 }
+
+export const dirtyTracked = (git) => statusPaths(git, ['--untracked-files=no']);
 
 export function tip(git, ref) {
   const r = git(['rev-parse', '--verify', '-q', ref]);
@@ -43,11 +45,11 @@ export function startIntegration(git, phase) {
 }
 
 export function commitRecords(git, paths, message) {
-  const add = git(['add', '--', ...paths]);
-  // A missing path is fine (nothing to record); any other failure would hide lost records.
-  if (add.status !== 0 && !/did not match any files/.test(add.stderr)) throw new Error(`git add 실패: ${add.stderr.trim()}`);
-  if (git(['diff', '--cached', '--quiet', '--', ...paths]).status === 0) return { committed: false };
-  const r = git(['commit', '-m', message, '--', ...paths]);
+  const changed = statusPaths(git, ['--untracked-files=all', '--', ...paths]);
+  if (!changed.length) return { committed: false };
+  const add = git(['add', '--', ...changed]);
+  if (add.status !== 0) throw new Error(`git add 실패: ${add.stderr.trim()}`);
+  const r = git(['commit', '-m', message, '--', ...changed]);
   if (r.status !== 0) throw new Error(`기록을 커밋하지 못했다: ${r.stderr.trim()}`);
   return { committed: true, commit: tip(git, 'HEAD') };
 }

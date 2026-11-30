@@ -148,6 +148,12 @@ try {
     assert.throws(() => commitRecords(git, ['rec.md'], 'm'));
     rmSync(join(git(['rev-parse', '--absolute-git-dir']).stdout.trim(), 'index.lock'));
     passed++;
+    rmSync(join(git(['rev-parse', '--absolute-git-dir']).stdout.trim(), 'index.lock'), { force: true });
+    put('real.md', 'x');
+    const mixed = commitRecords(git, ['absent.md', 'real.md'], 'm');
+    assert.equal(mixed.committed, true);
+    assert.equal(existsIn(git, 'HEAD', 'real.md'), true);
+    passed++;
     assert.throws(() => mergeNode(git, 'nope', 'm'));
     assert.equal(git(['status', '--porcelain']).stdout.trim(), '?? rec.md');
     passed++;
