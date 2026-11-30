@@ -2294,6 +2294,7 @@ await ta(async () => {
   assert.equal(val(f.call('worker-start'), '--worktree'), 'path:W:/wt/T01');
   assert.equal(f.map().tasks.T01.branch, 'node/phase-a/T01');
   assert.equal(f.map().tasks.T01.worktree, 'W:/wt/T01');
+  assert.equal(f.map().tasks.T01.base, 'abc');
   const at = (s) => f.order.indexOf(s);
   assert.ok(at('worktree create') < at('prepare') && at('prepare') < at('orchestration worker-start'), f.order.join());
 });
@@ -2369,6 +2370,8 @@ await ta(async () => {
   assert.ok(rm.includes('--force') && rm.includes('--delete-branch'));
   assert.equal(f.map().tasks.T01.branch, before.branch);
   assert.equal(f.map().tasks.T01.worktree, before.worktree);
+  assert.equal(f.map().tasks.T01.base, before.base);
+  assert.equal(before.base, 'abc');
 });
 
 // 4-9. the start is refused outright: the worktree is removed and the entry is restored.
@@ -2408,14 +2411,14 @@ await ta(async () => {
 const WLEDGER = '# 장부\n\n## 결함 원장\n\n| ID | 제기한 검증 | 심각도 | 증거 | 라운드 | 상태 |\n| --- | --- | --- | --- | --- | --- |\n\n## 결정\n\n## 스냅샷\n\n- T00 | tree_0\n';
 const WREPORT = '# 리포트\n## 검증\n- ✅ 완료 기준 1\n';
 const WRPATH = 'docs/history/phase-a/reports/r.md';
-async function settlingWt({ edits = ['src/'], branch = 'phase/phase-a', dirty = '', node = 'n1', integ = 'i1', changed = ['src/a.mjs'], missing = [], report = WREPORT, merge = { status: 0 } } = {}) {
+async function settlingWt({ edits = ['src/'], branch = 'phase/phase-a', dirty = '', node = 'n1', integ = 'i1', changed = ['src/a.mjs'], missing = [], report = WREPORT, merge = { status: 0 }, base = 'i1', entry = {}, ledger = WLEDGER, head = branch } = {}) {
   const f = await nodeRun();
   await main(go('T01'), f.deps);
   const m = f.map();
-  Object.assign(m.tasks.T01, { dispatch: 'ctx_new', edits });
+  Object.assign(m.tasks.T01, { dispatch: 'ctx_new', edits, base }, entry);
   f.fs['orca-tasks.json'] = JSON.stringify(m);
   f.tasks.get(m.tasks.T01.orca).status = 'completed';
-  f.fs['ledger.md'] = WLEDGER;
+  f.fs['ledger.md'] = ledger;
   f.snapshots = 0;
   f.deps.snapshot = () => { f.snapshots++; return 'tree_1'; };
   f.gitCalls = [];
@@ -2423,7 +2426,7 @@ async function settlingWt({ edits = ['src/'], branch = 'phase/phase-a', dirty = 
     f.gitCalls.push(args);
     const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
     const key = args.slice(0, 2).join(' ');
-    if (key === 'symbolic-ref --short') return ok(branch + '\n');
+    if (key === 'symbolic-ref --short') return head === null ? { status: 1, stdout: '', stderr: '' } : ok(head + '\n');
     if (key === 'status --porcelain') return ok(dirty);
     if (key === 'rev-parse --verify') {
       const ref = args[args.length - 1];
@@ -2557,5 +2560,80 @@ await ta(async () => {
   assert.equal(val(rms[0], '--worktree'), 'path:W:/wt/T01');
   assert.ok(rms[0].includes('--force') && rms[0].includes('--delete-branch'));
   assert.deepEqual(out.removed, ['T01']);
+});
+
+// 5-12. the worker committed nothing and the integration branch has moved: still "no commit".
+await ta(async () => {
+  const f = await settlingWt({ base: 'b0', node: 'b0', integ: 'i2' });
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 1);
+  assert.match(out.cause, /커밋 없음/);
+  assert.equal(f.gitCalls.some((a) => a[0] === 'merge'), false);
+});
+
+// 5-13. a Task already merged: a second settle changes nothing.
+await ta(async () => {
+  const led = WLEDGER.replace('- T00 | tree_0\n', '- T00 | tree_0\n- T01 | m1\n');
+  const f = await settlingWt({ entry: { merged: true, commit: 'm1' }, ledger: led });
+  const mapBefore = f.fs['orca-tasks.json'];
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.equal(out.already, true);
+  assert.equal(out.commit, 'm1');
+  assert.equal(f.gitCalls.some((a) => a[0] === 'merge'), false);
+  assert.equal(f.count('task-update'), 0);
+  assert.equal(f.fs['orca-tasks.json'], mapBefore);
+  assert.equal(f.fs['ledger.md'], led);
+});
+
+// 5-14. already merged but the ledger row is missing: only the ledger is written.
+await ta(async () => {
+  const f = await settlingWt({ entry: { merged: true, commit: 'm1' } });
+  const mapBefore = f.fs['orca-tasks.json'];
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.equal(out.already, true);
+  assert.equal(out.ledger, 'written');
+  assert.match(f.fs['ledger.md'], /- T01 \| m1\n/);
+  assert.equal(f.gitCalls.some((a) => a[0] === 'merge'), false);
+  assert.equal(f.fs['orca-tasks.json'], mapBefore);
+});
+
+// 5-15. the merge went through but the ledger write throws: code 2, merged is recorded, the Task is not failed.
+await ta(async () => {
+  const f = await settlingWt();
+  f.deps.write = ((w) => (p, t) => { if (p === 'ledger.md') throw new Error('disk'); return w(p, t); })(f.deps.write);
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 2, JSON.stringify(out));
+  assert.match(out.error, /^병합은 됐다: m1/);
+  assert.equal(f.map().tasks.T01.merged, true);
+  assert.equal(f.map().tasks.T01.commit, 'm1');
+  assert.equal(f.count('task-update'), 0);
+});
+
+// 5-16. mergeNode throws for a reason that is not a conflict: code 2, nothing changed.
+await ta(async () => {
+  const f = await settlingWt({ merge: { status: 1, stderr: 'boom' } });
+  const mapBefore = f.fs['orca-tasks.json'];
+  const { code } = await main(SW, f.deps);
+  assert.equal(code, 2);
+  assert.equal(f.fs['orca-tasks.json'], mapBefore);
+  assert.equal(f.count('task-update'), 0);
+});
+
+// 5-17. the worker committed but reports failure: failed, no merge.
+await ta(async () => {
+  const f = await settlingWt();
+  const { code } = await main([...SW, '--outcome', 'failed'], f.deps);
+  assert.equal(code, 1);
+  assert.equal(f.gitCalls.some((a) => a[0] === 'merge'), false);
+});
+
+// 5-18. a detached checkout reads as no branch.
+await ta(async () => {
+  const f = await settlingWt({ head: null });
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 2);
+  assert.match(JSON.stringify(out), /브랜치 없는 체크아웃/);
 });
 console.log(`orca-launch.check: ${passed} passed`);

@@ -665,11 +665,11 @@ async function execute(cmd, o, deps) {
     const refusal = approved && launchRefusal(m, o.map, approval, approved,st[o.id]?.spec ?? '');
     if (refusal) return fail(refusal);
     let nodeWorktree = worktree, nodeReceipt, nodeSetup, createdPath;
-    const before = { branch: e.branch, worktree: e.worktree };
+    const before = { branch: e.branch, worktree: e.worktree, base: e.base };
     // Remove what this call created and restore the map entry. Only while no worker is known to run there.
     const cleanup = () => {
       const rm = call(['worktree', 'rm', '--worktree', `path:${createdPath}`, '--force', '--delete-branch']);
-      for (const k of ['branch', 'worktree']) before[k] === undefined ? delete e[k] : (e[k] = before[k]);
+      for (const k of ['branch', 'worktree', 'base']) before[k] === undefined ? delete e[k] : (e[k] = before[k]);
       if (nodeReceipt) saveMap(m);
       return ` — ${rm.ok === false ? `워크트리가 ${createdPath}에 남아 있다` : '워크트리를 지웠다'}`;
     };
@@ -686,6 +686,7 @@ async function execute(cmd, o, deps) {
           deps.write(to, text); paths.push(to);
         }
         commitRecords(deps.git, paths, `records: ${m.phase} ${o.id}`);
+        const base = tip(deps.git, m.integration.branch); // the commit this node branch starts from, for settle's no-commit check
         const n = e.attempts?.length ? e.attempts.length + 1 : e.branch ? 2 : 1;
         const branch = nodeBranch(m.phase, o.id, n);
         const made = call(['worktree', 'create', '--name', `${m.phase}-${o.id}${n > 1 ? `-r${n}` : ''}`, '--repo', worktree,
@@ -697,7 +698,7 @@ async function execute(cmd, o, deps) {
         const prepared = deps.prepare(process.cwd(), wt.path, setupText ? JSON.parse(setupText) : { install: '', copy: [] });
         if (prepared.install === 'failed') throw new Error('워크트리 준비 실패: 설치 명령이 실패했다');
         nodeWorktree = `path:${wt.path}`;
-        nodeReceipt = { branch: String(wt.branch ?? branch).replace(/^refs\/heads\//, ''), worktree: wt.path };
+        nodeReceipt = { branch: String(wt.branch ?? branch).replace(/^refs\/heads\//, ''), worktree: wt.path, ...(base ? { base } : {}) };
         nodeSetup = prepared;
       } catch (err) {
         if (!createdPath) return fail(err.message);
@@ -823,16 +824,26 @@ async function execute(cmd, o, deps) {
     const git = (a) => deps.git(a);
     // worktree mode: the integration checkout must be clean and on its branch; that is not the Task's fault, so nothing is changed (code 2)
     const refuse = (error) => ({ code: 2, out: { error } });
+    // a Task already merged: settling again changes nothing, except a ledger row an earlier failed write left out
+    if (wt && e.merged) {
+      try {
+        const ledger = deps.read(o.ledger);
+        if (new RegExp(`^- ${escapeRe(o.id)} \\| ${escapeRe(String(e.commit))}\\s*$`, 'm').test(ledger)) return { code: 0, out: { id: o.id, ok: true, already: true, commit: e.commit } };
+        const defects = parseDefects(showFile(git, e.branch, o.report));
+        deps.write(o.ledger, addSnapshot(addDefects(ledger, { source: o.id, round: currentRound(m), defects }), o.id, e.commit));
+        return { code: 0, out: { id: o.id, ok: true, already: true, commit: e.commit, ledger: 'written' } };
+      } catch (err) { return refuse(err.message); }
+    }
     if (wt) {
       let cur, dirty;
       try { cur = currentBranch(git); dirty = dirtyTracked(git); } catch (err) { return refuse(err.message); }
-      if (cur !== m.integration.branch) return refuse(`통합 브랜치가 아님 — ${cur}`);
+      if (cur !== m.integration.branch) return refuse(`통합 브랜치가 아님 — ${cur ?? '브랜치 없는 체크아웃'}`);
       if (dirty.length) return refuse(`통합 작업 트리에 커밋되지 않은 변경: ${dirty.join(', ')}`);
     }
     const io = wt ? { read: (p) => showFile(git, e.branch, p), exists: (p) => existsIn(git, e.branch, p) } : { read: deps.read, exists: deps.exists };
     let verdict;
     const nodeTip = wt ? tip(git, e.branch) : null;
-    if (wt && (nodeTip === null || nodeTip === tip(git, m.integration.branch))) verdict = { ok: false, checked: 0, failed: ['커밋 없음 — 워커가 노드 브랜치에 커밋하지 않았다'], notes: [] };
+    if (wt && (nodeTip === null || nodeTip === (e.base ?? tip(git, m.integration.branch)))) verdict = { ok: false, checked: 0, failed: ['커밋 없음 — 워커가 노드 브랜치에 커밋하지 않았다'], notes: [] };
     else {
       try { verdict = judge(o.report, csv(o.expect), o['round-cap'] ? { roundCap: Number(o['round-cap']) } : {}, io); }
       catch { verdict = { ok: false, checked: 0, failed: [`❌ 리포트를 읽을 수 없음: ${o.report}`], notes: [] }; }
@@ -863,10 +874,12 @@ async function execute(cmd, o, deps) {
         try { return { code: 1, out: { id: o.id, ok: false, cause, failed: [cause], notes: verdict.notes, ...failTask(m, e, cause) } }; }
         catch (err) { return fail(err.message); }
       }
+      // from here the merge exists: a write failure is not the Task's failure (code 2), and the map goes first so a re-run can repair the ledger
       Object.assign(e, { merged: true, commit: merged.commit });
-      saveMap(m);
+      try { saveMap(m); } catch (err) { return refuse(`병합은 됐다: ${merged.commit} — 대응표에 적지 못했다(${err.message}); 대응표에 merged와 commit을 직접 적는다`); }
       const before = new Map(readLedger(ledger).defects.map((d) => [d.id, d.source]));
-      deps.write(o.ledger, addSnapshot(addDefects(ledger, { source: o.id, round: currentRound(m), defects }), o.id, merged.commit));
+      try { deps.write(o.ledger, addSnapshot(addDefects(ledger, { source: o.id, round: currentRound(m), defects }), o.id, merged.commit)); }
+      catch (err) { return refuse(`병합은 됐다: ${merged.commit} — 장부에 적지 못했다(${err.message}); settle을 다시 돌린다`); }
       return { code: 0, out: { id: o.id, ok: true, checked: verdict.checked, notes: verdict.notes, commit: merged.commit, scope,
         defects: { added: defects.map((d) => d.id).filter((id) => !before.has(id)), existing: defects.filter((d) => before.has(d.id)).map((d) => ({ id: d.id, source: before.get(d.id) })) } } };
     }
