@@ -10,7 +10,7 @@
 //   node .claude/scripts/orca-launch.mjs codex-rules   (prints the seven worker lines for a Codex Task spec)
 //   node .claude/scripts/orca-launch.mjs wait --inbox run:<Run ID>|dispatch:<Dispatch ID> [--once] [--last]   (background; returns only mail to act on)
 // Tasks registered in Orca (the coordinator's execution Run; <map> is _workspace/_run/<phase>/orca-tasks.json):
-//   node .claude/scripts/orca-launch.mjs exec-run --phase <phase> --map <map> --approval <approved-plan.v1.json>
+//   node .claude/scripts/orca-launch.mjs exec-run --phase <phase> --map <map> --approval <approved-plan.v1.json> [--mode worktree|shared] [--records <경로,…>]   (worktree: starts phase/<phase> and commits the plan records; default worktree when git is available)
 //   node .claude/scripts/orca-launch.mjs register --map <map> --id <T01> --spec-file <p> [--deps T01,T02] [--override-reason <원문>] [--edits <경로,…>] [--resource <gpu,blender,…>]
 //   node .claude/scripts/orca-launch.mjs worker --map <map> --id <T01> --bracket <b> --does <d> [--assessment <json>] [--retry]
 //   node .claude/scripts/orca-launch.mjs ready --map <map>
@@ -38,6 +38,7 @@ import { readLedger, fixAllowed, currentRound, parseDefects, addDefects, addSnap
 import { judge } from './report-check.mjs';
 import { take as takeTree, defaultGit } from './tree-snapshot.mjs';
 import { readRoster } from './roster.mjs';
+import { startIntegration, commitRecords, recordsDir } from './node-git.mjs';
 
 // P8: Codex runs project hooks only after a human trusts them, so Codex workers get the hook's seven lines in the spec instead.
 export const HOOK_PATH = '.claude/hooks/worker-intake-context.mjs';
@@ -117,7 +118,7 @@ const OPTIONS = Object.fromEntries([
   ...['agent', 'unit', 'spec-file', 'bracket', 'does', 'run', 'task', 'override-reason', 'phase', 'backlog',
     'map', 'id', 'deps', 'cause', 'question', 'resolution', 'edits', 'resource', 'slots', 'reason',
     'version', 'plan', 'dag', 'review', 'response', 'standing', 'approval', 'legacy-map', 'assessment',
-    'inbox', 'state', 'timeout-ms', 'dispatch', 'report', 'ledger', 'expect', 'outcome', 'round-cap'].map((k) => [k, { type: 'string' }]),
+    'inbox', 'state', 'timeout-ms', 'dispatch', 'report', 'ledger', 'expect', 'outcome', 'round-cap', 'mode', 'records'].map((k) => [k, { type: 'string' }]),
   ...['retry', 'once', 'last'].map((k) => [k, { type: 'boolean' }]),
 ]);
 // What wakes a wait. heartbeat is left out; status stays, since it carries the user's instruction to a waiting coordinator.
@@ -465,11 +466,27 @@ async function execute(cmd, o, deps) {
     }
     const approval = loadApproval(o.approval, io, o.map);
     if (approval.legacyRun) return fail('구 Run의 복원 기록으로 새 Run을 만들 수 없음');
+    const mode = o.mode ?? (deps.git ? 'worktree' : 'shared');
+    if (!['worktree', 'shared'].includes(mode)) return fail('--mode는 worktree 또는 shared');
+    if (mode === 'worktree' && !deps.git) return fail('worktree 모드에는 git이 필요');
+    let integration;
+    if (mode === 'worktree') {
+      // before run-create, so a failure leaves no Run behind
+      try {
+        integration = startIntegration(deps.git, o.phase);
+        const dir = recordsDir(o.phase);
+        const src = dirname(o.map);
+        const copies = [[join(src, 'brief.md'), `${dir}/brief.md`], [o.approval, `${dir}/${basename(o.approval)}`],
+          [join(dirname(o.approval), 'dag.json'), `${dir}/dag.json`]];
+        for (const [from, to] of copies) deps.write(to, deps.read(from));
+        commitRecords(deps.git, [...csv(o.records), ...copies.map(([, to]) => to)], `records: ${o.phase} 계획과 브리프`);
+      } catch (e) { return fail(e.message); }
+    }
     // Only a terminal bound to a Run may create, list, update or gate its Tasks, so the coordinator binds its own.
     const created = call(['orchestration', 'run-create', '--objective', `${o.phase} 실행${mark}`, '--full']);
     const run = created.result?.run?.id ?? created.result?.runId;
     if (!run) return fail(`run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`);
-    saveMap({ run, phase: o.phase, approval: o.approval, review: approval.review, tasks: {} });
+    saveMap({ run, phase: o.phase, approval: o.approval, review: approval.review, ...(o.mode || mode === 'worktree' ? { mode } : {}), ...(integration ? { integration } : {}), tasks: {} });
     // The front desk overwrites waterfall.json with re-forecasts during the phase; the retro needs the approved plan.
     const plan = join(dirname(o.map), 'waterfall.plan.json');
     let frozen = null;
@@ -1024,6 +1041,7 @@ const deps = {
     }
   },
   now: () => new Date().toISOString(),
+  git: (args, cwd) => spawnSync('git', args, { ...opts, cwd }),
 };
 
 // realpath on both sides: run through a junction or symlink, main must still run

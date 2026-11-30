@@ -2147,4 +2147,73 @@ await ta(async () => {
   assert.equal(r.code, 0, JSON.stringify(r.out));
 });
 
+// ---- worktree mode: exec-run starts the integration branch ----
+function withGit(f, replies = {}) {
+  f.gitCalls = [];
+  f.deps.git = (args) => {
+    f.gitCalls.push(args);
+    const r = replies[args.slice(0, 2).join(' ')];
+    return { status: 0, stdout: '', stderr: '', ...(typeof r === 'function' ? r(args) : r ?? {}) };
+  };
+  f.fs['brief.md'] = '브리프';
+  f.fs['dag.json'] ??= '{}';
+  return f;
+}
+const cleanGit = {
+  'symbolic-ref --short': { stdout: 'main\n' },
+  'rev-parse --verify': { stdout: 'abc\n' },
+  'status --porcelain': (a) => ({ stdout: a.includes('--untracked-files=all') ? a.slice(a.indexOf('--') + 1).map((p) => `?? ${p}\0`).join('') : '' }),
+};
+const execMode = async (f, ...more) => {
+  await approve(f, [node('T01')]);
+  return main([...runArgs, '--approval', approval, ...more], f.deps);
+};
+
+// 3-1. --mode shared records the mode and never touches git.
+await ta(async () => {
+  const f = withGit(fakeDag());
+  assert.equal((await execMode(f, '--mode', 'shared')).code, 0);
+  assert.equal(f.map().mode, 'shared');
+  assert.equal(f.map().integration, undefined);
+  assert.deepEqual(f.gitCalls, []);
+});
+
+// 3-2. No option and no deps.git: shared, as before.
+await ta(async () => {
+  const f = fakeDag();
+  assert.equal((await execRun(f)).code, 0);
+  assert.equal(f.map().mode, undefined);
+});
+
+// 3-3. worktree starts phase/phase-a and commits the records.
+await ta(async () => {
+  const f = withGit(fakeDag(), cleanGit);
+  const r = await execMode(f, '--mode', 'worktree', '--records', 'docs/a-design.md,docs/a-plan.md');
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  assert.equal(f.map().mode, 'worktree');
+  assert.deepEqual(f.map().integration, { branch: 'phase/phase-a', base: 'main', baseCommit: 'abc' });
+  const commits = f.gitCalls.filter((a) => a[0] === 'commit');
+  assert.equal(commits.length, 1);
+  for (const p of ['docs/a-design.md', 'docs/a-plan.md', 'docs/history/phase-a/brief.md']) assert.ok(commits[0].includes(p), p);
+});
+
+// 3-4. Uncommitted changes: refused, no Run and no map.
+await ta(async () => {
+  const f = withGit(fakeDag(), { ...cleanGit, 'status --porcelain': { stdout: ' M src/x.mjs\0' } });
+  const r = await execMode(f, '--mode', 'worktree');
+  assert.equal(r.code, 1);
+  assert.match(JSON.stringify(r.out), /커밋되지 않은 변경/);
+  assert.equal(f.fs['orca-tasks.json'], undefined);
+  assert.equal(f.count('run-create'), 0);
+});
+
+// 3-5. Resuming an existing worktree map leaves git alone.
+await ta(async () => {
+  const f = withGit(fakeDag(), cleanGit);
+  await execMode(f, '--mode', 'worktree');
+  f.gitCalls.length = 0;
+  const r = await main([...runArgs, '--approval', approval], f.deps);
+  assert.equal(r.out.existing, true);
+  assert.deepEqual(f.gitCalls, []);
+});
 console.log(`orca-launch.check: ${passed} passed`);
