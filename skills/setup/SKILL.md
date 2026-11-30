@@ -88,6 +88,8 @@ node "${CLAUDE_PLUGIN_ROOT}/template/.claude/scripts/coordinator-settings.mjs" i
 
 남길 목록은 이 파일에 넣지 않고 4단계에서 쓴다.
 
+새 워크트리 준비도 함께 묻는다. 개발 Task는 저마다 새 워크트리에서 돈다. 새 워크트리에서 돌릴 설치 명령과, git이 추적하지 않아서 복사해 줘야 하는 실행용 파일(예: 환경 변수 파일)을 묻는다. 추천값은 `AGENTS.md`의 설치 명령과, 저장소 루트의 미추적 파일 가운데 `.gitignore`에 이름이 적힌 설정 파일이다. 없으면 둘 다 비운다. 깔기가 끝난 뒤 답을 `.claude/worktree-setup.json`에 `{ "install": "<명령>", "copy": ["<경로>"] }`로 쓴다.
+
 ## 3. 깔기
 
 ```sh

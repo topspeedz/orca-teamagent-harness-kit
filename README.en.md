@@ -59,7 +59,7 @@ Instead of agents split finely by job title with a managing layer above them, th
 
 **Role hierarchy and size-based routing**
 
-- There are no teams. The agents under the coordinator are all on one level and do not start Orca workers, and workers do not commit.
+- There are no teams. The agents under the coordinator are all on one level and do not start Orca workers, and each development worker commits only on its own node branch (one worktree and branch per Task; the coordinator merges them into the phase branch).
 - The coordinator assigns an approved plan's Tasks directly to agents in the roster (`docs/harness/agents.md`). The same agent can run as several workers, one per unit of work whose edit scopes do not overlap. When an agent is OFF, its assignments wait.
 
 **Phase workflow and approvals**

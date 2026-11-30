@@ -41,5 +41,6 @@
 ## 스냅샷
 
 코디네이터가 Task와 수정을 정산할 때 찍은 `tree-snapshot.mjs take`의 `tree` 값을 찍은 순서대로 한 줄씩 적는다.
+워크트리 방식의 Run에서는 이 칸에 그 Task를 통합 브랜치에 병합한 커밋을 적는다.
 
 - <정산한 Task ID> | <tree 값>
