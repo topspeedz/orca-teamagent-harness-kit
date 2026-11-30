@@ -14,8 +14,14 @@ export function currentBranch(git) {
 
 export function dirtyTracked(git) {
   const r = git(['status', '--porcelain', '-z', '--untracked-files=no']);
-  // Entries are "XY path"; a rename is followed by a bare origin path entry.
-  return lines(r.stdout).map((e) => e.slice(3));
+  if (r.status !== 0) throw new Error(`git status 실패: ${r.stderr.trim()}`);
+  const entries = lines(r.stdout);
+  const out = [];
+  for (let i = 0; i < entries.length; i++) {
+    out.push(entries[i].slice(3));
+    if (/[RC]/.test(entries[i].slice(0, 2))) i++; // rename/copy is followed by a bare origin path
+  }
+  return out;
 }
 
 export function tip(git, ref) {
@@ -37,7 +43,9 @@ export function startIntegration(git, phase) {
 }
 
 export function commitRecords(git, paths, message) {
-  git(['add', '--', ...paths]); // a missing path fails here; the staged check below then finds nothing
+  const add = git(['add', '--', ...paths]);
+  // A missing path is fine (nothing to record); any other failure would hide lost records.
+  if (add.status !== 0 && !/did not match any files/.test(add.stderr)) throw new Error(`git add 실패: ${add.stderr.trim()}`);
   if (git(['diff', '--cached', '--quiet', '--', ...paths]).status === 0) return { committed: false };
   const r = git(['commit', '-m', message, '--', ...paths]);
   if (r.status !== 0) throw new Error(`기록을 커밋하지 못했다: ${r.stderr.trim()}`);
@@ -45,7 +53,9 @@ export function commitRecords(git, paths, message) {
 }
 
 export function changedPaths(git, base, branch) {
-  return lines(git(['diff', '-z', '--name-only', `${base}...${branch}`]).stdout).sort();
+  const r = git(['diff', '-z', '--name-only', `${base}...${branch}`]);
+  if (r.status !== 0) throw new Error(`git diff 실패: ${r.stderr.trim()}`);
+  return lines(r.stdout).sort();
 }
 
 export function outsideScope(paths, edits, phase) {
@@ -66,6 +76,7 @@ export function mergeNode(git, branch, message) {
   if (r.status === 0) return { ok: true, commit: tip(git, 'HEAD') };
   const conflicts = lines(git(['diff', '-z', '--name-only', '--diff-filter=U']).stdout);
   git(['merge', '--abort']);
+  if (!conflicts.length) throw new Error(`병합 실패: ${r.stderr.trim() || r.stdout.trim()}`);
   return { ok: false, conflicts };
 }
 

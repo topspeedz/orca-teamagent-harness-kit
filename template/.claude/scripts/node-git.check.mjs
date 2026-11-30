@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
-  changedPaths, commitRecords, currentBranch, existsIn, mergeNode, nodeBranch, outsideScope,
+  changedPaths, dirtyTracked, commitRecords, currentBranch, existsIn, mergeNode, nodeBranch, outsideScope,
   prepareWorktree, showFile, startIntegration, tip,
 } from './node-git.mjs';
 
@@ -127,6 +127,29 @@ try {
     assert.deepEqual(io.copies, [[join('root', '.env'), join('wt', '.env')]]);
     assert.equal(prepareWorktree('root', 'wt', { install: 'i', copy: [] }, mkIo(0)).install, 'ok');
     assert.equal(prepareWorktree('root', 'wt', { install: 'i', copy: [] }, mkIo(1)).install, 'failed');
+    passed++;
+  }
+  { // git failures must throw, not look like a pass
+    const { git, put, commit } = mk();
+    const notRepo = mkdtempSync(join(tmpdir(), 'node-git-'));
+    repos.push(notRepo);
+    const bare = (args) => { const r = spawnSync('git', args, { cwd: notRepo, encoding: 'utf8' }); return { status: r.status, stdout: r.stdout, stderr: r.stderr }; };
+    assert.throws(() => dirtyTracked(bare));
+    passed++;
+    commit('old.txt', 'o');
+    git(['mv', 'old.txt', 'new.txt']);
+    assert.deepEqual(dirtyTracked(git), ['new.txt']);
+    passed++;
+    git(['reset', '-q', '--hard']);
+    assert.throws(() => changedPaths(git, 'nope', 'main'));
+    passed++;
+    put('rec.md', 'r');
+    writeFileSync(join(git(['rev-parse', '--absolute-git-dir']).stdout.trim(), 'index.lock'), '');
+    assert.throws(() => commitRecords(git, ['rec.md'], 'm'));
+    rmSync(join(git(['rev-parse', '--absolute-git-dir']).stdout.trim(), 'index.lock'));
+    passed++;
+    assert.throws(() => mergeNode(git, 'nope', 'm'));
+    assert.equal(git(['status', '--porcelain']).stdout.trim(), '?? rec.md');
     passed++;
   }
 } finally {
