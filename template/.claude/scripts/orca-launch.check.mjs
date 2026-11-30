@@ -2403,4 +2403,159 @@ await ta(async () => {
   assert.equal(f.map().tasks.T01.branch, 'node/phase-a/T01');
   assert.equal(f.map().tasks.T01.worktree, 'W:/wt/T01');
 });
+
+// ---- worktree mode: settle reads the node branch, checks scope and merges ----
+const WLEDGER = '# 장부\n\n## 결함 원장\n\n| ID | 제기한 검증 | 심각도 | 증거 | 라운드 | 상태 |\n| --- | --- | --- | --- | --- | --- |\n\n## 결정\n\n## 스냅샷\n\n- T00 | tree_0\n';
+const WREPORT = '# 리포트\n## 검증\n- ✅ 완료 기준 1\n';
+const WRPATH = 'docs/history/phase-a/reports/r.md';
+async function settlingWt({ edits = ['src/'], branch = 'phase/phase-a', dirty = '', node = 'n1', integ = 'i1', changed = ['src/a.mjs'], missing = [], report = WREPORT, merge = { status: 0 } } = {}) {
+  const f = await nodeRun();
+  await main(go('T01'), f.deps);
+  const m = f.map();
+  Object.assign(m.tasks.T01, { dispatch: 'ctx_new', edits });
+  f.fs['orca-tasks.json'] = JSON.stringify(m);
+  f.tasks.get(m.tasks.T01.orca).status = 'completed';
+  f.fs['ledger.md'] = WLEDGER;
+  f.snapshots = 0;
+  f.deps.snapshot = () => { f.snapshots++; return 'tree_1'; };
+  f.gitCalls = [];
+  f.deps.git = (args) => {
+    f.gitCalls.push(args);
+    const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+    const key = args.slice(0, 2).join(' ');
+    if (key === 'symbolic-ref --short') return ok(branch + '\n');
+    if (key === 'status --porcelain') return ok(dirty);
+    if (key === 'rev-parse --verify') {
+      const ref = args[args.length - 1];
+      const v = ref === 'HEAD' ? 'm1' : ref.startsWith('node/') ? node : integ;
+      return v === null ? { status: 1, stdout: '', stderr: '' } : ok(v + '\n');
+    }
+    if (key === 'diff -z') return ok(args.includes('--diff-filter=U') ? (merge.conflicts ?? []).join('\0') : changed.join('\0'));
+    if (args[0] === 'show') { const p = args[1].split(':')[1]; return p === WRPATH && report !== null ? ok(report) : { status: 128, stdout: '', stderr: 'no' }; }
+    if (key === 'cat-file -e') return { status: missing.some((p) => args[2].endsWith(':' + p)) ? 1 : 0, stdout: '', stderr: '' };
+    if (key === 'merge --no-ff') return { ...merge, stdout: '', stderr: merge.stderr ?? '' };
+    return ok();
+  };
+  return f;
+}
+const SW = ['settle', ...M, '--id', 'T01', '--dispatch', 'ctx_new', '--report', WRPATH, '--ledger', 'ledger.md'];
+
+// 5-1. shared mode settles from the folder and never calls git (the six settle checks above run unedited).
+await ta(async () => {
+  const f = await registered();
+  const m = f.map();
+  m.mode = 'shared'; m.tasks.T01.dispatch = 'ctx_new';
+  Object.assign(f.fs, { 'orca-tasks.json': JSON.stringify(m), 'ledger.md': WLEDGER, 'r.md': WREPORT });
+  f.deps.exists = (p) => f.fs[p] !== undefined;
+  f.deps.snapshot = () => 'tree_1';
+  f.deps.git = () => { throw new Error('git called'); };
+  const r = await main(['settle', ...M, '--id', 'T01', '--dispatch', 'ctx_new', '--report', 'r.md', '--ledger', 'ledger.md'], f.deps);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  assert.equal(r.out.tree, 'tree_1');
+});
+
+// 5-2. a committed, in-scope report is merged; the ledger holds the merge commit, not a tree.
+await ta(async () => {
+  const f = await settlingWt();
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.equal(out.ok, true);
+  assert.equal(out.commit, 'm1');
+  assert.equal(f.map().tasks.T01.merged, true);
+  assert.equal(f.map().tasks.T01.commit, 'm1');
+  assert.match(f.fs['ledger.md'], /- T01 \| m1\n/);
+  assert.equal(f.snapshots, 0);
+});
+
+// 5-3. no commit on the node branch: failed, no merge.
+await ta(async () => {
+  const f = await settlingWt({ node: 'i1' });
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 1);
+  assert.match(out.cause, /커밋 없음/);
+  assert.equal(f.gitCalls.some((a) => a[0] === 'merge'), false);
+  assert.deepEqual(out.demoted, []);
+});
+
+// 5-4. the report is read from the branch, not the folder.
+await ta(async () => {
+  const f = await settlingWt({ report: null });
+  f.fs[WRPATH] = WREPORT;
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 1);
+  assert.match(out.cause, /리포트를 읽을 수 없음/);
+});
+
+// 5-5. a change outside the edit scope fails the Task before any merge.
+await ta(async () => {
+  const f = await settlingWt({ changed: ['src/a.mjs', 'lib/x.mjs'] });
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 1);
+  assert.equal(out.cause, '편집 범위 밖 변경: lib/x.mjs');
+  assert.equal(f.gitCalls.some((a) => a[0] === 'merge'), false);
+});
+
+// 5-6. a dirty integration checkout is not the Task's fault: code 2, nothing changed.
+await ta(async () => {
+  const f = await settlingWt({ dirty: ' M src/z.mjs\0' });
+  const before = f.fs['orca-tasks.json'];
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 2);
+  assert.match(JSON.stringify(out), /통합 작업 트리에 커밋되지 않은 변경/);
+  assert.equal(f.count('task-update'), 0);
+  assert.equal(f.fs['orca-tasks.json'], before);
+});
+
+// 5-7. the wrong branch is checked out: code 2.
+await ta(async () => {
+  const f = await settlingWt({ branch: 'main' });
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 2);
+  assert.match(JSON.stringify(out), /통합 브랜치가 아님/);
+  assert.equal(f.count('task-update'), 0);
+});
+
+// 5-8. a merge conflict fails the Task, aborts the merge and leaves the ledger alone.
+await ta(async () => {
+  const f = await settlingWt({ merge: { status: 1, conflicts: ['src/a.mjs'] } });
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 1);
+  assert.equal(out.cause, '병합 충돌: src/a.mjs');
+  assert.equal(f.tasks.get(f.map().tasks.T01.orca).status, 'failed');
+  assert.equal(f.fs['ledger.md'], WLEDGER);
+  assert.ok(f.gitCalls.some((a) => a[0] === 'merge' && a[1] === '--abort'));
+  assert.equal(f.map().tasks.T01.merged, undefined);
+});
+
+// 5-9. no edit scope declared: the scope check is skipped and reported.
+await ta(async () => {
+  const f = await settlingWt({ edits: [], changed: ['lib/x.mjs'] });
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.equal(out.scope, 'unchecked');
+});
+
+// 5-10. an expected artifact missing from the branch fails with the usual message.
+await ta(async () => {
+  const f = await settlingWt({ missing: ['src/none.mjs'] });
+  const { code, out } = await main([...SW, '--expect', 'src/a.mjs,src/none.mjs'], f.deps);
+  assert.equal(code, 1);
+  assert.equal(out.cause, '❌ 산출물 없음: src/none.mjs');
+});
+
+// 5-11. cleanup removes the worktree and branch of merged Tasks only.
+await ta(async () => {
+  const f = await settlingWt();
+  await main(SW, f.deps);
+  const m = f.map();
+  m.tasks.T02 = { ...m.tasks.T01, merged: false, worktree: 'W:/wt/T02', branch: 'node/phase-a/T02' };
+  f.fs['orca-tasks.json'] = JSON.stringify(m);
+  const { code, out } = await main(['cleanup', ...M], f.deps);
+  assert.equal(code, 0, JSON.stringify(out));
+  const rms = f.calls.filter((a) => a[0] === 'worktree' && a[1] === 'rm');
+  assert.equal(rms.length, 1);
+  assert.equal(val(rms[0], '--worktree'), 'path:W:/wt/T01');
+  assert.ok(rms[0].includes('--force') && rms[0].includes('--delete-branch'));
+  assert.deepEqual(out.removed, ['T01']);
+});
 console.log(`orca-launch.check: ${passed} passed`);

@@ -18,6 +18,7 @@
 //   node .claude/scripts/orca-launch.mjs pull --map <map> --id <T01> --deps <실제 입력 Task,…> --reason <이유>
 //   node .claude/scripts/orca-launch.mjs fail --map <map> --id <T01> --cause <원인>
 //   node .claude/scripts/orca-launch.mjs settle --map <map> --id <T01> --dispatch <id> --report <리포트> --ledger <ledger.md> [--expect <산출물,…>] [--outcome failed]
+//   node .claude/scripts/orca-launch.mjs cleanup --map <map>   (worktree mode: removes the worktree and branch of every merged Task)
 //   node .claude/scripts/orca-launch.mjs skip --map <map> --id <T01> --reason <사유>   (conditional, fix and recheck Tasks only)
 //   node .claude/scripts/orca-launch.mjs gate --map <map> --id <T01> --question <질문>
 //   node .claude/scripts/orca-launch.mjs resolve --map <map> --id <T01> --resolution <답>
@@ -38,7 +39,7 @@ import { readLedger, fixAllowed, currentRound, parseDefects, addDefects, addSnap
 import { judge } from './report-check.mjs';
 import { take as takeTree, defaultGit } from './tree-snapshot.mjs';
 import { readRoster } from './roster.mjs';
-import { startIntegration, commitRecords, abandonIntegration, recordsDir, nodeBranch, prepareWorktree } from './node-git.mjs';
+import { startIntegration, commitRecords, abandonIntegration, recordsDir, nodeBranch, prepareWorktree, currentBranch, dirtyTracked, tip, changedPaths, outsideScope, showFile, existsIn, mergeNode } from './node-git.mjs';
 
 // P8: Codex runs project hooks only after a human trusts them, so Codex workers get the hook's seven lines in the spec instead.
 export const HOOK_PATH = '.claude/hooks/worker-intake-context.mjs';
@@ -818,19 +819,56 @@ async function execute(cmd, o, deps) {
     try { m = loadMap(); e = entry(m); } catch (err) { return fail(err.message); }
     // a report from another Dispatch (an earlier attempt, a resend) settles nothing and fails nothing
     if (o.dispatch !== e.dispatch) return fail('기대한 Dispatch가 아님 — 정산하지 않음', { id: o.id, expected: e.dispatch });
+    const wt = m.mode === 'worktree';
+    const git = (a) => deps.git(a);
+    // worktree mode: the integration checkout must be clean and on its branch; that is not the Task's fault, so nothing is changed (code 2)
+    const refuse = (error) => ({ code: 2, out: { error } });
+    if (wt) {
+      let cur, dirty;
+      try { cur = currentBranch(git); dirty = dirtyTracked(git); } catch (err) { return refuse(err.message); }
+      if (cur !== m.integration.branch) return refuse(`통합 브랜치가 아님 — ${cur}`);
+      if (dirty.length) return refuse(`통합 작업 트리에 커밋되지 않은 변경: ${dirty.join(', ')}`);
+    }
+    const io = wt ? { read: (p) => showFile(git, e.branch, p), exists: (p) => existsIn(git, e.branch, p) } : { read: deps.read, exists: deps.exists };
     let verdict;
-    try { verdict = judge(o.report, csv(o.expect), o['round-cap'] ? { roundCap: Number(o['round-cap']) } : {}, { read: deps.read, exists: deps.exists }); }
-    catch { verdict = { ok: false, checked: 0, failed: [`❌ 리포트를 읽을 수 없음: ${o.report}`], notes: [] }; }
+    const nodeTip = wt ? tip(git, e.branch) : null;
+    if (wt && (nodeTip === null || nodeTip === tip(git, m.integration.branch))) verdict = { ok: false, checked: 0, failed: ['커밋 없음 — 워커가 노드 브랜치에 커밋하지 않았다'], notes: [] };
+    else {
+      try { verdict = judge(o.report, csv(o.expect), o['round-cap'] ? { roundCap: Number(o['round-cap']) } : {}, io); }
+      catch { verdict = { ok: false, checked: 0, failed: [`❌ 리포트를 읽을 수 없음: ${o.report}`], notes: [] }; }
+    }
     if (o.outcome === 'failed') verdict = { ...verdict, ok: false, failed: ['❌ 워커가 실패로 보고함', ...verdict.failed] };
     let defects;
     if (verdict.ok) {
-      try { defects = parseDefects(deps.read(o.report)); }
+      try { defects = parseDefects(io.read(o.report)); }
       catch (err) { verdict = { ...verdict, ok: false, failed: [err.message] }; }
+    }
+    const scope = wt && !(e.edits?.length) ? 'unchecked' : 'checked';
+    if (wt && verdict.ok && scope === 'checked') {
+      try {
+        const out = outsideScope(changedPaths(git, m.integration.branch, e.branch), e.edits, m.phase);
+        if (out.length) verdict = { ...verdict, ok: false, failed: [`편집 범위 밖 변경: ${out.join(', ')}`] };
+      } catch (err) { verdict = { ...verdict, ok: false, failed: [err.message] }; }
     }
     if (!verdict.ok) {
       const cause = verdict.failed[0] ?? verdict.error ?? '검증 줄에 ✅가 없음';
       try { return { code: 1, out: { id: o.id, ok: false, cause, failed: verdict.failed, notes: verdict.notes, ...failTask(m, e, cause) } }; }
       catch (err) { return fail(err.message); }
+    }
+    if (wt) {
+      let ledger, merged;
+      try { ledger = deps.read(o.ledger); merged = mergeNode(git, e.branch, `merge ${o.id}: ${e.title}`); } catch (err) { return refuse(err.message); }
+      if (!merged.ok) {
+        const cause = `병합 충돌: ${merged.conflicts.join(', ')}`;
+        try { return { code: 1, out: { id: o.id, ok: false, cause, failed: [cause], notes: verdict.notes, ...failTask(m, e, cause) } }; }
+        catch (err) { return fail(err.message); }
+      }
+      Object.assign(e, { merged: true, commit: merged.commit });
+      saveMap(m);
+      const before = new Map(readLedger(ledger).defects.map((d) => [d.id, d.source]));
+      deps.write(o.ledger, addSnapshot(addDefects(ledger, { source: o.id, round: currentRound(m), defects }), o.id, merged.commit));
+      return { code: 0, out: { id: o.id, ok: true, checked: verdict.checked, notes: verdict.notes, commit: merged.commit, scope,
+        defects: { added: defects.map((d) => d.id).filter((id) => !before.has(id)), existing: defects.filter((d) => before.has(d.id)).map((d) => ({ id: d.id, source: before.get(d.id) })) } } };
     }
     const ledger = deps.read(o.ledger);
     const before = new Map(readLedger(ledger).defects.map((d) => [d.id, d.source]));
@@ -838,6 +876,20 @@ async function execute(cmd, o, deps) {
     deps.write(o.ledger, addSnapshot(addDefects(ledger, { source: o.id, round: currentRound(m), defects }), o.id, tree));
     return { code: 0, out: { id: o.id, ok: true, checked: verdict.checked, notes: verdict.notes, tree,
       defects: { added: defects.map((d) => d.id).filter((id) => !before.has(id)), existing: defects.filter((d) => before.has(d.id)).map((d) => ({ id: d.id, source: before.get(d.id) })) } } };
+  }
+
+  // worktree mode: drops the worktree and branch of every merged Task; unmerged Tasks keep theirs
+  if (cmd === 'cleanup') {
+    let m; try { m = loadMap(); } catch (err) { return fail(err.message); }
+    const removed = [], failed = [];
+    for (const [id, e] of Object.entries(m.tasks)) {
+      if (!e.merged || !e.worktree) continue;
+      try {
+        const r = call(['worktree', 'rm', '--worktree', `path:${e.worktree}`, '--force', '--delete-branch']);
+        if (r.ok === false) failed.push({ id, error: r.error?.message }); else removed.push(id);
+      } catch (err) { failed.push({ id, error: err.message }); }
+    }
+    return { code: failed.length ? 1 : 0, out: { removed, failed } };
   }
 
   // Closes a planned Task that has nothing to do, so the Tasks behind it can start. Every refusal comes before any Orca change.
@@ -1042,7 +1094,7 @@ async function execute(cmd, o, deps) {
     return { code: turnStarted ? 0 : 1, out };
   }
 
-  return fail('사용법: orca-launch.mjs review|approve|reapprove|assessment-context|worker|coordinator|snapshot|codex-rules|wait|exec-run|register|ready|launchable|pull|fail|settle|skip|gate|resolve|actual ...');
+  return fail('사용법: orca-launch.mjs review|approve|reapprove|assessment-context|worker|coordinator|snapshot|codex-rules|wait|exec-run|register|ready|launchable|pull|fail|settle|cleanup|skip|gate|resolve|actual ...');
 }
 
 const opts = { encoding: 'utf8', maxBuffer: 64 << 20 };
