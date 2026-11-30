@@ -2637,15 +2637,26 @@ await ta(async () => {
   assert.match(JSON.stringify(out), /브랜치 없는 체크아웃/);
 });
 
-// 5-19. the merge and the map save succeed but the ledger cannot be read: code 2, merged is recorded, the Task is not failed.
+// 5-19. the ledger cannot be read: refused before the merge (code 2), nothing changed.
+const ledgerRefused = async (f) => {
+  const mapBefore = f.fs['orca-tasks.json'];
+  const { code, out } = await main(SW, f.deps);
+  assert.equal(code, 2, JSON.stringify(out));
+  assert.doesNotMatch(JSON.stringify(out), /병합은 됐다/);
+  assert.match(out.error, /장부/);
+  assert.equal(f.gitCalls.some((a) => a[0] === 'merge'), false);
+  assert.equal(f.fs['orca-tasks.json'], mapBefore);
+  assert.equal(f.count('task-update'), 0);
+};
 await ta(async () => {
   const f = await settlingWt();
   delete f.fs['ledger.md'];
-  const { code, out } = await main(SW, f.deps);
-  assert.equal(code, 2, JSON.stringify(out));
-  assert.match(out.error, /^병합은 됐다: m1/);
-  assert.equal(f.map().tasks.T01.merged, true);
-  assert.equal(f.map().tasks.T01.commit, 'm1');
-  assert.equal(f.count('task-update'), 0);
+  await ledgerRefused(f);
+});
+
+// 5-20. the ledger exists but cannot be parsed: same refusal.
+await ta(async () => {
+  const bad = WLEDGER.replace('| --- | --- | --- | --- | --- | --- |\n', '| --- | --- | --- | --- | --- | --- |\n| X-1 | T00 | ??? | e | 1 | 열림 |\n');
+  await ledgerRefused(await settlingWt({ ledger: bad }));
 });
 console.log(`orca-launch.check: ${passed} passed`);
