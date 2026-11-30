@@ -2341,7 +2341,9 @@ await ta(async () => {
   assert.equal(val(rm, '--worktree'), 'path:W:/wt/T01');
   assert.ok(rm.includes('--force') && rm.includes('--delete-branch'));
   const t = f.map().tasks.T01;
-  assert.equal(t.branch ?? t.worktree ?? t.dispatch ?? null, null);
+  assert.equal(t.branch, undefined);
+  assert.equal(t.worktree, undefined);
+  assert.equal(t.dispatch, null);
 });
 
 // 4-7. worktree create fails: nothing to remove.
@@ -2349,5 +2351,56 @@ await ta(async () => {
   const f = await nodeRun({ ok: false, error: { message: 'no' } });
   await main(go('T01'), f.deps);
   assert.equal(f.calls.some((a) => a[0] === 'worktree' && a[1] === 'rm'), false);
+});
+
+// 4-8. the retry lookup throws after the worktree was made: it is removed and the entry is restored.
+await ta(async () => {
+  const f = await nodeRun({ ok: true, result: { worktree: { path: 'W:/wt/T01r', branch: 'refs/heads/node/phase-a/T01-r2' } } });
+  await main(go('T01'), f.deps);
+  f.tasks.get(f.map().tasks.T01.orca).status = 'failed';
+  const before = f.map().tasks.T01;
+  const orca = f.deps.orca;
+  f.deps.orca = (args) => (args.slice(0, 2).join(' ') === 'orchestration dispatch-show' ? { status: 0, stdout: JSON.stringify({ ok: true, result: {} }), stderr: '' } : orca(args));
+  const r = await main(go('T01', '--retry'), f.deps);
+  assert.equal(r.code, 1);
+  assert.match(JSON.stringify(r.out), /워크트리를 지웠다/);
+  const rm = f.calls.findLast((a) => a[0] === 'worktree' && a[1] === 'rm');
+  assert.equal(val(rm, '--worktree'), 'path:W:/wt/T01r');
+  assert.ok(rm.includes('--force') && rm.includes('--delete-branch'));
+  assert.equal(f.map().tasks.T01.branch, before.branch);
+  assert.equal(f.map().tasks.T01.worktree, before.worktree);
+});
+
+// 4-9. the start is refused outright: the worktree is removed and the entry is restored.
+await ta(async () => {
+  const f = await nodeRun();
+  const orca = f.deps.orca;
+  f.deps.orca = (args) => (args.slice(0, 2).join(' ') === 'orchestration worker-start'
+    ? (f.calls.push(args), { status: 0, stdout: JSON.stringify({ ok: false, error: { code: 'task_not_startable', message: 'no', data: {} } }), stderr: '' }) : orca(args));
+  const r = await main(go('T01'), f.deps);
+  assert.equal(r.code, 1);
+  assert.match(JSON.stringify(r.out), /워크트리를 지웠다/);
+  assert.equal(val(f.calls.find((a) => a[0] === 'worktree' && a[1] === 'rm'), '--worktree'), 'path:W:/wt/T01');
+  const t = f.map().tasks.T01;
+  assert.equal(t.branch, undefined);
+  assert.equal(t.worktree, undefined);
+  assert.equal(t.dispatch, null);
+});
+
+// 4-10. the start has a dispatch but the turn was not observed: a worker may be running, nothing is removed.
+await ta(async () => {
+  const f = await nodeRun();
+  const orca = f.deps.orca;
+  f.deps.orca = (args) => {
+    const r = orca(args);
+    if (args.slice(0, 2).join(' ') !== 'orchestration worker-start') return r;
+    const body = JSON.parse(r.stdout);
+    body.result.turnStart = 'unobserved';
+    return { ...r, stdout: JSON.stringify(body) };
+  };
+  await main(go('T01'), f.deps);
+  assert.equal(f.calls.some((a) => a[0] === 'worktree' && a[1] === 'rm'), false);
+  assert.equal(f.map().tasks.T01.branch, 'node/phase-a/T01');
+  assert.equal(f.map().tasks.T01.worktree, 'W:/wt/T01');
 });
 console.log(`orca-launch.check: ${passed} passed`);

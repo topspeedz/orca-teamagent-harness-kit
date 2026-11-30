@@ -664,6 +664,14 @@ async function execute(cmd, o, deps) {
     const refusal = approved && launchRefusal(m, o.map, approval, approved,st[o.id]?.spec ?? '');
     if (refusal) return fail(refusal);
     let nodeWorktree = worktree, nodeReceipt, nodeSetup, createdPath;
+    const before = { branch: e.branch, worktree: e.worktree };
+    // Remove what this call created and restore the map entry. Only while no worker is known to run there.
+    const cleanup = () => {
+      const rm = call(['worktree', 'rm', '--worktree', `path:${createdPath}`, '--force', '--delete-branch']);
+      for (const k of ['branch', 'worktree']) before[k] === undefined ? delete e[k] : (e[k] = before[k]);
+      if (nodeReceipt) saveMap(m);
+      return ` — ${rm.ok === false ? `워크트리가 ${createdPath}에 남아 있다` : '워크트리를 지웠다'}`;
+    };
     if (m.mode === 'worktree') {
       // one worktree and branch per node; nothing is saved and no worker starts unless every step passes
       try {
@@ -693,8 +701,7 @@ async function execute(cmd, o, deps) {
       } catch (err) {
         if (!createdPath) return fail(err.message);
         // the worker has not started, so this call still owns the worktree it created
-        const rm = call(['worktree', 'rm', '--worktree', `path:${createdPath}`, '--force', '--delete-branch']);
-        return fail(`${err.message} — ${rm.ok === false ? `워크트리가 ${createdPath}에 남아 있다` : '워크트리를 지웠다'}`, { id: o.id });
+        return fail(err.message + cleanup(), { id: o.id });
       }
       Object.assign(e, nodeReceipt);
       saveMap(m);
@@ -710,7 +717,7 @@ async function execute(cmd, o, deps) {
       // measured: --retry-of takes only a failed attempt; an attempt the worker reported as a success is reopened instead
       try { args.push(...retryArgs(m, e.orca)); } catch (err) {
         if (attempt) { attempt.status = 'rejected'; saveMap(m); }
-        return fail(err.message);
+        return fail(err.message + (createdPath ? cleanup() : ''));
       }
     }
     const { code, out, res } = start(use, title, args);
@@ -720,7 +727,7 @@ async function execute(cmd, o, deps) {
     if (res.error) {
       // Orca starts only a ready Task (dependencies done, no pending gate). The status is never forced from here.
       const planId = Object.fromEntries(Object.entries(m.tasks).map(([id, t]) => [t.orca, id]));
-      return fail(`기동 거부: ${res.error.message}`, { id: o.id, code: res.error.code, unmet: (res.error.data?.unmetDependencies ?? []).map((x) => planId[x] ?? x) });
+      return fail(`기동 거부: ${res.error.message}${createdPath && refused(out, res) ? cleanup() : ''}`, { id: o.id, code: res.error.code, unmet: (res.error.data?.unmetDependencies ?? []).map((x) => planId[x] ?? x) });
     }
     return { code: attempt && !out.matched ? 1 : code, out: { id: o.id, version: approval?.version ?? e.version, ...out, ...(nodeReceipt ? { ...nodeReceipt, ...(nodeSetup.missing.length ? { missing: nodeSetup.missing } : {}) } : {}), ...(attempt ? { routing: attempt } : {}) } };
   }
