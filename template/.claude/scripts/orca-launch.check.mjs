@@ -2216,4 +2216,45 @@ await ta(async () => {
   assert.equal(r.out.existing, true);
   assert.deepEqual(f.gitCalls, []);
 });
+// 3-6. A missing brief refuses before git changes anything.
+await ta(async () => {
+  const f = withGit(fakeDag(), cleanGit);
+  delete f.fs['brief.md'];
+  await approve(f, [node('T01')]);
+  const r = await main([...runArgs, '--approval', approval, '--mode', 'worktree'], f.deps);
+  assert.equal(r.code, 1);
+  assert.equal(f.gitCalls.some((a) => a[0] === 'switch'), false);
+  assert.equal(f.count('run-create'), 0);
+  assert.equal(f.fs['orca-tasks.json'], undefined);
+});
+
+// 3-7. run-create fails after the records commit: the integration branch is undone.
+await ta(async () => {
+  const f = withGit(fakeDag(), cleanGit);
+  await approve(f, [node('T01')]);
+  f.deps.orca = (args) => { f.calls.push(args); return { status: 0, stdout: JSON.stringify({ ok: false, error: { message: 'no' } }), stderr: '' }; };
+  const r = await main([...runArgs, '--approval', approval, '--mode', 'worktree'], f.deps);
+  assert.equal(r.code, 1);
+  assert.ok(f.gitCalls.some((a) => a[0] === 'switch' && a[1] === 'main'));
+  assert.ok(f.gitCalls.some((a) => a[0] === 'branch' && a.includes('phase/phase-a')));
+  assert.match(JSON.stringify(r.out), /통합 브랜치를 되돌렸다/);
+  assert.equal(f.fs['orca-tasks.json'], undefined);
+});
+
+// 3-8. The integration branch already exists and there is no map: refused.
+await ta(async () => {
+  const f = withGit(fakeDag(), { ...cleanGit, 'symbolic-ref --short': { stdout: 'phase/phase-a\n' } });
+  const r = await execMode(f, '--mode', 'worktree');
+  assert.equal(r.code, 1);
+  assert.match(JSON.stringify(r.out), /통합 브랜치가 이미 있다/);
+  assert.equal(f.count('run-create'), 0);
+});
+
+// 3-9. git present and no --mode: worktree.
+await ta(async () => {
+  const f = withGit(fakeDag(), cleanGit);
+  assert.equal((await execMode(f)).code, 0);
+  assert.equal(f.map().mode, 'worktree');
+  assert.equal(f.map().integration.branch, 'phase/phase-a');
+});
 console.log(`orca-launch.check: ${passed} passed`);

@@ -44,6 +44,15 @@ export function startIntegration(git, phase) {
   return { branch, base, baseCommit };
 }
 
+// Undo what startIntegration did in this call; a branch that already existed (no base) is left alone.
+export function abandonIntegration(git, started) {
+  if (!started.base) return;
+  const r = git(['switch', started.base]);
+  if (r.status !== 0) throw new Error(`${started.base}로 돌아가지 못했다: ${r.stderr.trim()}`);
+  const d = git(['branch', '-D', started.branch]);
+  if (d.status !== 0) throw new Error(`${started.branch}를 지우지 못했다: ${d.stderr.trim()}`);
+}
+
 export function commitRecords(git, paths, message) {
   const changed = statusPaths(git, ['--untracked-files=all', '--', ...paths]);
   if (!changed.length) return { committed: false };

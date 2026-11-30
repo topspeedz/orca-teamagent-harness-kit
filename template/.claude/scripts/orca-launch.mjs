@@ -38,7 +38,7 @@ import { readLedger, fixAllowed, currentRound, parseDefects, addDefects, addSnap
 import { judge } from './report-check.mjs';
 import { take as takeTree, defaultGit } from './tree-snapshot.mjs';
 import { readRoster } from './roster.mjs';
-import { startIntegration, commitRecords, recordsDir } from './node-git.mjs';
+import { startIntegration, commitRecords, abandonIntegration, recordsDir } from './node-git.mjs';
 
 // P8: Codex runs project hooks only after a human trusts them, so Codex workers get the hook's seven lines in the spec instead.
 export const HOOK_PATH = '.claude/hooks/worker-intake-context.mjs';
@@ -471,21 +471,28 @@ async function execute(cmd, o, deps) {
     if (mode === 'worktree' && !deps.git) return fail('worktree 모드에는 git이 필요');
     let integration;
     if (mode === 'worktree') {
-      // before run-create, so a failure leaves no Run behind
+      // read every source and start the branch before run-create, so a failure leaves no Run behind
+      const dir = recordsDir(o.phase);
+      const copies = [[join(dirname(o.map), 'brief.md'), `${dir}/brief.md`], [o.approval, `${dir}/${basename(o.approval)}`],
+        [join(dirname(o.approval), 'dag.json'), `${dir}/dag.json`]];
+      let texts;
+      try { texts = copies.map(([from]) => deps.read(from)); } catch (e) { return fail(e.message); }
+      try { integration = startIntegration(deps.git, o.phase); } catch (e) { return fail(e.message); }
+      if (!integration.base) return fail(`통합 브랜치가 이미 있다: ${integration.branch}`);
+      const undo = (why) => {
+        try { abandonIntegration(deps.git, integration); return fail(`${why} — 통합 브랜치를 되돌렸다`); }
+        catch (e) { return fail(`${why} — 되돌리지 못했다(${e.message}): ${integration.branch}가 체크아웃된 채 남았다`); }
+      };
       try {
-        integration = startIntegration(deps.git, o.phase);
-        const dir = recordsDir(o.phase);
-        const src = dirname(o.map);
-        const copies = [[join(src, 'brief.md'), `${dir}/brief.md`], [o.approval, `${dir}/${basename(o.approval)}`],
-          [join(dirname(o.approval), 'dag.json'), `${dir}/dag.json`]];
-        for (const [from, to] of copies) deps.write(to, deps.read(from));
+        copies.forEach(([, to], i) => deps.write(to, texts[i]));
         commitRecords(deps.git, [...csv(o.records), ...copies.map(([, to]) => to)], `records: ${o.phase} 계획과 브리프`);
-      } catch (e) { return fail(e.message); }
+      } catch (e) { return undo(e.message); }
+      var undoStart = undo;
     }
     // Only a terminal bound to a Run may create, list, update or gate its Tasks, so the coordinator binds its own.
     const created = call(['orchestration', 'run-create', '--objective', `${o.phase} 실행${mark}`, '--full']);
     const run = created.result?.run?.id ?? created.result?.runId;
-    if (!run) return fail(`run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`);
+    if (!run) { const why = `run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`; return undoStart ? undoStart(why) : fail(why); }
     saveMap({ run, phase: o.phase, approval: o.approval, review: approval.review, ...(o.mode || mode === 'worktree' ? { mode } : {}), ...(integration ? { integration } : {}), tasks: {} });
     // The front desk overwrites waterfall.json with re-forecasts during the phase; the retro needs the approved plan.
     const plan = join(dirname(o.map), 'waterfall.plan.json');

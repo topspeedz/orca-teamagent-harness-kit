@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
-  changedPaths, dirtyTracked, commitRecords, currentBranch, existsIn, mergeNode, nodeBranch, outsideScope,
+  abandonIntegration, changedPaths, dirtyTracked, commitRecords, currentBranch, existsIn, mergeNode, nodeBranch, outsideScope,
   prepareWorktree, showFile, startIntegration, tip,
 } from './node-git.mjs';
 
@@ -156,6 +156,18 @@ try {
     passed++;
     assert.throws(() => mergeNode(git, 'nope', 'm'));
     assert.equal(git(['status', '--porcelain']).stdout.trim(), '?? rec.md');
+    passed++;
+  }
+  { // abandonIntegration undoes only a branch this call created
+    const { git } = mk();
+    const started = startIntegration(git, PHASE);
+    assert.equal(currentBranch(git), INT);
+    abandonIntegration(git, started);
+    assert.equal(currentBranch(git), 'main');
+    assert.equal(tip(git, INT), null);
+    passed++;
+    abandonIntegration(git, { branch: 'main' });
+    assert.equal(currentBranch(git), 'main');
     passed++;
   }
 } finally {
