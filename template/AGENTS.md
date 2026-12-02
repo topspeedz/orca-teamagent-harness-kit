@@ -32,7 +32,7 @@ Claude와 Codex가 함께 읽는 공통 규칙이다. 값, 표, 이력, 긴 예�
     ├ research        조사. 세션 안 서브에이전트로 나눠 조사
     ├ frontend        UX · UI · 개발 · 테스트 코드 (스킬)
     ├ backend         데이터베이스 · 백엔드 · 성능 · 보안 (스킬)
-    ├ verifier        코드 리뷰 · QA(유닛 테스트, 브라우저 확인) (스킬)
+    ├ verifier        QA phase의 코드 리뷰 · QA(브라우저 확인, 손 케이스) (스킬)
     ├ doc-steward
     └ harness-engineer
 ```
@@ -47,6 +47,7 @@ Claude와 Codex가 함께 읽는 공통 규칙이다. 값, 표, 이력, 긴 예�
 | 간단한 수행 요청(예: BL 지정이 없는 한 파일의 작은 수정) | 매 요청마다 작업 전에 ask로 “plan-orchestrate 없이 제가 수행할까요?”라고 묻는다. 명시적으로 동의하면 해당 요청만 직접 수행하고 검증한다. 테스트 먼저 쓰기와 검증 명령은 그대로 지킨다. 직접 수행을 거절하면 plan-orchestrate로 접수하고, 답변 전에는 기다린다. |
 | 지정 BL 또는 한 phase 위임 | 창구가 `plan-orchestrate`의 해당 접수 경로를 따른다. 지정 ID는 PM의 설계, 묶음 선정 위임은 PM의 묶음 선정부터 시작한다. |
 | 승인된 계획의 Task | 코디네이터가 그 Task의 에이전트에게 직접 배정한다. 에이전트가 OFF면 배정 대기다. |
+| QA 요청("QA 돌려", "이 결함만 재검") | QA 워크트리의 세션이 창구다. `coordinator` 스킬의 `references/qa-front-desk.md`를 따른다. 개발 폴더의 창구는 QA를 시작하지 않는다. |
 | 요구사항이 흐릿한 큰 작업 | 설문부터 시작하는 전체 흐름(`plan-orchestrate`)을 탄다. |
 
 **작업별 라우팅.**
@@ -55,6 +56,7 @@ Claude와 Codex가 함께 읽는 공통 규칙이다. 값, 표, 이력, 긴 예�
 | --- | --- |
 | 큰 작업 요청 | `plan-orchestrate` 스킬 |
 | 실행 감독 | `coordinator` 스킬 |
+| QA phase | `coordinator` 스킬의 `references/qa-front-desk.md`(창구)와 `references/qa-run.md`(감독) |
 | 요구사항 정리, 항목화, 우선순위 | `requirements-write`, `backlog-management`. 검토와 계획 대조는 `product-review` |
 | 백로그 | `backlog-management` 스킬 |
 | 모델 배정 | `docs/harness/model-selection.md` |

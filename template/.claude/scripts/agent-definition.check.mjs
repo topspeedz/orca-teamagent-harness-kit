@@ -63,6 +63,7 @@ check(valid.replaceAll('\n', '\r\n'), null);
 check(valid.slice(0, valid.indexOf('# api-owner')) + 'Do good work.', '핵심 역할');
 check(valid.replace('description:', 'model: inherit\ndescription:'), '머리말');
 check(valid.replace('Task 리포트', '<프로젝트의 실제 입력 파일>'), '자리표시자');
+check(valid.replace('Task 리포트', '`_workspace/qa/<phase>/<Task ID>/01_api-owner_qa_v<N>.md`'), null);
 check(valid.replace('Task 리포트', '아래 내용을 채우고 안내 문장은 지운다.'), '작성 안내');
 check(valid.replace('| `client-owner` | 필드', '| `missing-owner` | 필드'), '협의 상대');
 check(valid.replace('`contract-check`, `docs-management`', '`missing-skill`, `docs-management`'), '스킬을 찾을 수 없음: missing-skill');

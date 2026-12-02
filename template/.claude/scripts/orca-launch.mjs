@@ -1,6 +1,7 @@
 // Before execution approval, the front desk uses the current model table.
 //   node .claude/scripts/orca-launch.mjs review --version v1 --plan <plan.md> --dag <dag.json>
 //   node .claude/scripts/orca-launch.mjs approve --version v1 --plan <plan.md> --dag <dag.json> --review <reviewed hash> --response <user's reply>
+//   node .claude/scripts/orca-launch.mjs approve --version v1 --plan <plan.md> --dag <dag.json> --review <reviewed hash> --standing _workspace/qa/qa-settings.json   (QA-only plan: the recorded standing approval stands in for the reply)
 //   node .claude/scripts/orca-launch.mjs reapprove --map <map> --approval <approved-plan.v2.json> --id <T01>
 //   node .claude/scripts/orca-launch.mjs assessment-context --approval <file> --id <Task> --spec-file <authored spec>
 //   node .claude/scripts/orca-launch.mjs worker --agent <a> --unit <u> --spec-file <p> --bracket <BL-0012|phase> --does <하는 일> [--run <id>] [--task <id>] [--override-reason <원문>] [--assessment <json>]   (outside an execution Run; --assessment required on a formula row)
@@ -26,13 +27,13 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, realpathSync, renameSync, linkSync, unlinkSync, rmdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join, basename, dirname, resolve } from 'node:path';
+import { join, basename, dirname, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { TABLE_PATH, parseTable, matchRow, lookup, choices, isFixed } from './model-selection.mjs';
 import { assessRouting } from './model-routing.mjs';
 import { SETTINGS_PATH, KEEP_PATH, unclassified, readInventory } from './coordinator-settings.mjs';
-import { reviewPlan, approvePlan, loadApproval } from './orca-launch-approval.mjs';
+import { reviewPlan, approvePlan, loadApproval, standingResponse } from './orca-launch-approval.mjs';
 import { readLedger, fixAllowed, currentRound, parseDefects, addDefects, addSnapshot } from './defect-ledger.mjs';
 import { judge } from './report-check.mjs';
 import { take as takeTree, defaultGit } from './tree-snapshot.mjs';
@@ -115,7 +116,7 @@ export function coordinatorCommand({ model, effort, settingsPath, permissionMode
 const OPTIONS = Object.fromEntries([
   ...['agent', 'unit', 'spec-file', 'bracket', 'does', 'run', 'task', 'override-reason', 'phase', 'backlog',
     'map', 'id', 'deps', 'cause', 'question', 'resolution', 'edits', 'resource', 'slots', 'reason',
-    'version', 'plan', 'dag', 'review', 'response', 'approval', 'legacy-map', 'assessment',
+    'version', 'plan', 'dag', 'review', 'response', 'standing', 'approval', 'legacy-map', 'assessment',
     'inbox', 'state', 'timeout-ms', 'dispatch', 'report', 'ledger', 'expect', 'outcome', 'round-cap'].map((k) => [k, { type: 'string' }]),
   ...['retry', 'once', 'last'].map((k) => [k, { type: 'boolean' }]),
 ]);
@@ -169,6 +170,8 @@ async function execute(cmd, o, deps) {
     try { return JSON.parse(r.stdout); } catch { return { ok: false, error: { message: (r.stderr || r.stdout || '').slice(0, 500) } }; }
   };
   const worktree = `path:${process.cwd()}`;
+  // Orca lists the Runs of every project together, so each Run this kit creates carries its project in the objective.
+  const mark = ` @${(deps.project?.() || basename(process.cwd())).replace(/\s+/g, '-')}`;
 
   const rules = () => {
     let text = '';
@@ -270,6 +273,10 @@ async function execute(cmd, o, deps) {
         if (!fixed) continue;
       }
       if (['runtime','model','effort'].some(k => a[k] !== row[k])) throw new Error(`${id} 배정과 모델 표 불일치`);
+    }
+    if (cmd === 'approve' && o.standing !== undefined) {
+      if (o.response !== undefined) throw new Error('--standing과 --response는 함께 쓸 수 없음');
+      o.response = standingResponse(record, JSON.parse(io.read(o.dag)), io.optional(o.standing));
     }
     if (cmd === 'approve') return { code: 0, out: approvePlan(o, record, io) };
     return { code: 0, out: { version: record.version, review: record.review } };
@@ -459,7 +466,7 @@ async function execute(cmd, o, deps) {
     const approval = loadApproval(o.approval, io, o.map);
     if (approval.legacyRun) return fail('구 Run의 복원 기록으로 새 Run을 만들 수 없음');
     // Only a terminal bound to a Run may create, list, update or gate its Tasks, so the coordinator binds its own.
-    const created = call(['orchestration', 'run-create', '--objective', `${o.phase} 실행`, '--full']);
+    const created = call(['orchestration', 'run-create', '--objective', `${o.phase} 실행${mark}`, '--full']);
     const run = created.result?.run?.id ?? created.result?.runId;
     if (!run) return fail(`run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`);
     saveMap({ run, phase: o.phase, approval: o.approval, review: approval.review, tasks: {} });
@@ -523,6 +530,20 @@ async function execute(cmd, o, deps) {
     const row = approval.tasks[o.id], reason = o['override-reason'] ?? null;
     checkedSpec(deps.read(o['spec-file']), o.id, row, reason);
     if (o.deps !== undefined && JSON.stringify(csv(o.deps).sort()) !== JSON.stringify(row.deps)) return fail('승인 DAG 의존과 다름');
+    if (approval.standing) {
+      // No user looked at this plan: nothing outside the documents and run folders, and harness files only for the retro.
+      const roots = ['docs/', '_workspace/', ...(row.agent === 'harness-engineer' ? ['.claude/', 'AGENTS.md'] : [])];
+      const inside = list => list.length > 0 && list.map(p => posix.normalize(p.replaceAll('\\', '/')))
+        .every(p => roots.some(r => (r.endsWith('/') ? p.startsWith(r) : p === r)));
+      if (!inside(csv(o.edits))) return fail(`상시 승인으로 뜬 Run의 편집 범위는 ${roots.join(', ')} 안이어야 함: ${o.edits ?? '(없음)'}`);
+      // The worker obeys the spec's own line, so that line is held to the same roots as --edits.
+      const line = /^편집 범위:[ \t]*(.*)$/m.exec(deps.read(o['spec-file']))?.[1] ?? '';
+      const ticked = [...line.matchAll(/`([^`]+)`/g)].map(m => m[1]);
+      // the first sentence names the scope; a bare path next to backticked ones counts too, a joiner word (와, 및) does not
+      const head = line.split(/\.(?:\s|$)/)[0];
+      const named = ticked.length ? [...ticked, ...head.replace(/`[^`]*`/g, ' ').split(/[\s,]+/).filter((t) => /[\/.]/.test(t))] : csv(head);
+      if (!inside(named)) return fail(`상시 승인으로 뜬 Run의 spec은 편집 범위가 ${roots.join(', ')} 안이어야 함: ${line || '(편집 범위 줄 없음)'}`);
+    }
     if (old) return { code: 0, out: { id: o.id, orca: old.orca, existing: true } };
     const result = registerTask(m, o.id, approval, o['spec-file'], reason, csv(o.edits), csv(o.resource));
     m.tasks[o.id] = result.entry;
@@ -919,21 +940,20 @@ async function execute(cmd, o, deps) {
     // shortcut: --full returns one page of the newest Runs; older pages are not checked
     const list = call(['orchestration', 'run-list', '--full']);
     if (list.ok === false) return fail(`run-list 실패: ${list.error?.message}`);
-    const dup = (list.result?.runs ?? []).filter((x) => [o.phase, ...backlog].some((t) => hasToken(x.objective ?? '', t)));
+    // a Run marked with another project is not ours; one with no mark predates the mark and still counts
+    const dup = (list.result?.runs ?? []).filter((x) => [/ @\S+$/.exec(x.objective ?? '')?.[0] ?? mark].includes(mark)
+      && [o.phase, ...backlog].some((t) => hasToken(x.objective ?? '', t)));
     if (dup.length) return fail('같은 phase나 백로그 ID의 Run이 이미 있음 — 띄우지 않음', { runs: dup });
     const un = unclassified(keep, readInventory(deps.run));
     const n = un.plugins.length + un.skills.length;
     if (n) console.error(`경고: 분류되지 않은 항목 ${n}개`);
 
-    const created = call(['orchestration', 'run-create', '--objective', `${o.phase}${backlog.length ? ` [${backlog.join(', ')}]` : ''}`, '--full']);
-    const run = created.result?.run?.id;
-    if (!run) return fail(`run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`);
     // the coordinator spans backlog items, so its bracket is the phase name (설계서 4.5절)
     const title = tabTitle({ bracket: o.phase, agent: 'coordinator', model: row.model, effort: row.effort, does: o.does });
     // P1: --title on create becomes the tab title, and it is set before the first turn (P10)
     const term = call(['terminal', 'create', '--worktree', worktree, '--title', title, '--command', command]);
     const terminal = term.result?.terminal?.handle ?? null;
-    const base = { run, task: null, dispatch: null, terminal, title, requested: { runtime: row.runtime, model: row.model, effort: row.effort }, applied: null, matched: false, turnStarted: false,
+    const base = { run: null, task: null, dispatch: null, terminal, title, requested: { runtime: row.runtime, model: row.model, effort: row.effort }, applied: null, matched: false, turnStarted: false,
       ...(approved ? { version: approved.version, review: approved.review, approval: o.approval } : {}) };
     if (!terminal) return fail(`terminal create 실패: ${term.error?.message ?? 'handle 없음'}`, base);
     const idle = call(['terminal', 'wait', '--terminal', terminal, '--for', 'tui-idle', '--timeout-ms', '120000']);
@@ -942,6 +962,10 @@ async function execute(cmd, o, deps) {
     if (wait.satisfied !== true || wait.blockedReason) {
       return fail(`터미널이 입력 대기 상태가 아님(${wait.blockedReason ?? idle.error?.message ?? 'unsatisfied'}) — Task를 배정하지 않음, 화면을 확인한다`, base);
     }
+    // The Run is created only now: a launch that stopped above leaves none, so the same phase and backlog IDs can be launched again.
+    const created = call(['orchestration', 'run-create', '--objective', `${o.phase}${backlog.length ? ` [${backlog.join(', ')}]` : ''}${mark}`, '--full']);
+    const run = base.run = created.result?.run?.id ?? null;
+    if (!run) return fail(`run-create 실패: ${created.error?.message ?? 'Run ID 없음'}`, base);
     const res = call(['orchestration', 'worker-start', '--run', run, '--terminal', terminal, '--worktree', worktree, '--spec-file', o['spec-file'], '--task-title', title, '--full']);
     const r = res.result ?? {};
     const turnStarted = r.turnStart === 'observed';
@@ -975,6 +999,11 @@ const deps = {
   orca: (args) => spawnSync('orca', args, opts),
   read: (p) => readFileSync(p, 'utf8').replace(/^﻿/, ''),
   run: (cmd, args) => spawnSync(cmd, args, opts).stdout ?? '',
+  // the main repository's folder name, so a QA worktree and the development folder count as one project
+  project: () => {
+    const common = (spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], opts).stdout ?? '').trim();
+    return common && basename(dirname(common));
+  },
   write: writeJson,
   exists: existsSync,
   snapshot: () => takeTree(defaultGit),

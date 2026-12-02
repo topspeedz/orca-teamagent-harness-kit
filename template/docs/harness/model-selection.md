@@ -53,14 +53,15 @@ Claude의 모든 model/effort 조합을 Codex 값으로 바꾼다. 형식 검사
 | 에이전트 | 작업 단위 | 런타임 | model | effort | 메모 |
 | --- | --- | --- | --- | --- | --- |
 | `coordinator` | 실행 감독 | claude | opus | high | 고정(사용자 결정 2026-11-22). 100만 토큰 창 전제 |
-| `product-manager` | 기획 | claude | fable | xhigh | 고정(setup에서 사용자가 정한다). 요구에서 계획까지 한 세션 |
+| `product-manager` | 기획 | claude | fable | high | 고정(setup에서 사용자가 정한다). 요구에서 계획까지 한 세션 |
 | `product-manager` | 완료 처리 | claude | 산정 | | 백로그 완료·보관 |
+| `product-manager` | QA 결함 등록 | claude | 산정 | | 인박스 등록과 QA 기록 |
 | `research` | 조사 | claude | 산정 | | |
 | `frontend` | 구현, 결함 수정, 시험 갱신 | claude | 산정 | | |
 | `backend` | 구현, 결함 수정, 시험 갱신 | claude | 산정 | | |
-| `verifier` | 중간 변경 리뷰 | claude | 산정 | | 코드를 읽는 검토만 |
-| `verifier` | 끝 검증 | claude | 산정 | | 읽기와 실행. 영역마다 Task 하나 |
-| `verifier` | 재검 | claude | 산정 | | 재현 테스트가 없는 결함의 재현 확인만 |
+| `verifier` | 장부 정리 | claude | 산정 | | QA의 첫 Task. 장부와 추적표만 고친다 |
+| `verifier` | 끝 검증 | claude | 산정 | | QA phase에서만. 읽기와 실행. 영역마다 Task 하나 |
+| `verifier` | 재검 | claude | 산정 | | 결함 ID로 좁힌 재현 확인만 |
 | `verifier` | 보안·돈이 걸린 변경 리뷰 | claude | fable | xhigh | 고정(사용자 결정 2026-11-22) |
 | `harness-engineer` | 회고, 구조 변경 | claude | 산정 | | |
 | `doc-steward` | 문서 초기화, 문서 동기화, 문서 감사 | claude | 산정 | | 동기화는 장부의 `## 라이브 문서 확인`에 행이 있을 때만 |

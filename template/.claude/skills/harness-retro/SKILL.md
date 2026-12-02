@@ -30,6 +30,10 @@ description: "phase 끝의 하네스 회고 절차. harness-engineer가 phase �
 | 실패 Task | `actual.json`의 `status` (Orca의 기록) |
 | 준비→기동 지연: 마지막 의존이 끝난 때부터 그 Task를 띄운 때까지. 합, 최댓값, 최댓값인 Task | `actual.json`의 시각과 `waterfall.json`의 의존 |
 | 작업 폴더의 크기 | `_workspace/` |
+| 전체 테스트 실행 횟수 | 장부와 최종 테스트 리포트에서 손으로 센다. `retro-measure.mjs`는 이 값을 내지 않는다. 개발 phase의 기준은 1이고, 수정 뒤의 좁힌 재실행은 따로 센다 |
+| 격리한 테스트 수 | 저장소 전체에서 `격리:`를 찾아 센다. 이번 phase에 늘어난 수와 전체 수를 따로 적는다 |
+
+QA phase의 회고는 조건으로 건너뛰지 않고 매번 돈다(`coordinator`의 `references/qa-run.md`). 위 표에 더해 QA에 든 시간, 미실행 수와 그 사유, 장부 정리가 지운 줄 수, 격리된 테스트 수와 가장 오래된 것을 리포트에 적는다. 수정 라운드와 재검 회차는 QA phase에 없으므로 `해당 없음`으로 적는다. 고치는 규칙(근거가 있는 하네스 파일만 최소로)은 개발 phase와 같다. QA phase에서 고친 하네스 파일은 QA 결과 PR의 별도 커밋으로 간다.
 
 ### 명령
 

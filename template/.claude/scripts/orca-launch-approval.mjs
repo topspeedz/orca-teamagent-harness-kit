@@ -7,6 +7,21 @@ const digest = ({ version, planHash, dagHash, tasks, legacyRun, routingVersion }
 const validVersion = v => /^v[1-9]\d*$/.test(v);
 const required = (value, message) => { if (!value) throw new Error(message); };
 
+// A QA-only plan may run on the user's recorded standing approval. A making Task or a fix round needs a fresh reply.
+// verifier is assigned only in a QA phase, so every unit a project gives it is QA work (null = any unit).
+export const QA_UNITS = { verifier: null, 'product-manager': ['QA 결함 등록'], 'harness-engineer': ['회고'] };
+export function standingResponse(record, drawing, settingsText) {
+  const need = reason => new Error('사용자 승인 필요: ' + reason);
+  let standing;
+  try { standing = JSON.parse(settingsText ?? 'null')?.standing; } catch { throw need('QA 설정 파일을 읽을 수 없음'); }
+  if (typeof standing?.response !== 'string' || !standing.response.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(standing.date ?? '')) throw need('상시 승인 기록(원문과 날짜)이 없음');
+  for (const [id, t] of Object.entries(record.tasks)) {
+    if (!Object.hasOwn(QA_UNITS, t.agent) || QA_UNITS[t.agent]?.includes(t.unit) === false) throw need(`${id} (${t.agent}, ${t.unit})는 QA 작업 단위가 아님`);
+  }
+  if ((drawing.rounds ?? []).some(r => [r.fix ?? []].flat().length)) throw need('수정 회차가 있는 계획');
+  return `상시 승인(${standing.date}): ${standing.response.trim()}`;
+}
+
 // Project the drawing onto executable Tasks. Groups expand to their nodes,
 // human checkpoints pass through their prerequisites, and review loops are not prerequisites.
 function assignments(dag) {
@@ -135,10 +150,11 @@ export function approvePlan(o, record, io) {
   required(o.response?.trim() && o.review === record.review, '검토·승인한 버전 또는 사용자 원문을 확인한다');
   const versions = o.response.match(/\bv[1-9]\d*\b/g) ?? [];
   const hashes = o.response.match(/\b[0-9a-f]{64}\b/gi) ?? [];
-  required((!versions.length || versions.includes(record.version)) &&
-    (!hashes.length || hashes.some(value => value.toLowerCase() === record.review)), '사용자 응답이 다른 검토 버전을 지칭함');
+  // The standing text was written before this plan existed, so a version-like word in it names nothing here.
+  required(o.standing || ((!versions.length || versions.includes(record.version)) &&
+    (!hashes.length || hashes.some(value => value.toLowerCase() === record.review))), '사용자 응답이 다른 검토 버전을 지칭함');
   const approval = join(dirname(o.dag), `approved-plan.${o.version}.json`);
-  const content = { ...record, response: o.response };
+  const content = { ...record, response: o.response, ...(o.standing ? { standing: true } : {}) };
   const current = io.optional(approval);
   if (current !== null) required(JSON.stringify(JSON.parse(current)) === JSON.stringify(content), '이미 기록된 승인 버전이 다름');
   else io.create(approval, JSON.stringify(content, null, 2) + '\n');

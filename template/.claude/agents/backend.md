@@ -29,12 +29,12 @@ description: "백엔드를 만드는 담당. 백로그 항목 하나의 서버�
 | --- | --- | --- |
 | 구현 | `backend-db`, `backend-dev`, `backend-performance`, `backend-security`, `docs-management` | 바꾼 파일, 검증 명령과 결과, 바꾼 문서 절 |
 | 결함 수정 | `backend-dev`, `backend-db` | 결함 ID별 원인과 수정 diff, 재현 테스트 결과 |
-| 시험 갱신 | `backend-dev` | 갱신한 테스트와 해당 테스트의 실행 결과 |
+| 시험 갱신 | `backend-dev` | 기대값을 고친 테스트, 지운 테스트, 격리한 테스트와 그 실행 결과 |
 
 ## 경계
 
 - 화면 코드는 고치지 않는다. 계약이 바뀌면 `frontend`와 협의하고 범위가 바뀌면 배정자에게 올린다.
-- 검증하지 않는다. 끝 검증과 보안·돈이 걸린 변경의 리뷰는 `verifier`가 한다.
+- 검증하지 않는다. 끝 검증과 보안·돈이 걸린 변경의 리뷰는 QA phase의 `verifier`가 한다.
 - 요구와 수락 기준을 바꾸지 않는다. 어긋나면 `product-manager`에게 넘기도록 배정자에게 올린다.
 
 ## 전문 판단

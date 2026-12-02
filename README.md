@@ -25,8 +25,8 @@
         ├── research              조사. 세션 안 서브에이전트로 나눠 조사
         ├── frontend              UX · UI · 개발 · 테스트 코드 (스킬)
         ├── backend               데이터베이스 · 백엔드 · 성능 · 보안 (스킬)
-        ├── verifier              코드 리뷰 · QA(유닛 테스트, 브라우저 확인) (스킬)
-        ├── doc-steward           라이브 문서 확인 행이 있을 때 QA 뒤 문서 정합성 확인
+        ├── verifier              QA phase의 코드 리뷰 · QA(브라우저 확인, 손 케이스) (스킬)
+        ├── doc-steward           라이브 문서 확인 행이 있을 때 전체 테스트 뒤 문서 정합성 확인
         └── harness-engineer      조건이 맞을 때 문서 확인 뒤 회고
 ```
 
@@ -50,8 +50,8 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 역할을 직함대로 잘게 나눈 에이전트와 그 위의 관리 계층 대신, 지식이 공유돼야 하는 단위마다 에이전트 하나를 둔다. 전문성은 에이전트를 늘려서가 아니라 그 에이전트가 필요할 때 읽는 스킬로 준다. 근거는 Anthropic의 [When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop)(2026-10-22)다. 팀이나 문제 유형마다 서브에이전트를 주면 에이전트 구조가 조직도의 사본이 되고, 스킬을 가진 에이전트 하나가 서브에이전트 설계보다 품질이 좋은 경우가 많았고 비용과 지연도 낮았다는 글이다. PM의 방법(요구사항 정리, 분해와 복잡도, RICE, 기획 검토)은 [revfactory/harness-100의 46-product-manager](https://github.com/revfactory/harness-100/tree/main/ko/46-product-manager)(Apache-2.0)에서 가져와 이 키트의 규칙에 맞게 다시 썼다.
 
 - 기획은 `product-manager` 한 세션이 잇는다. 요구사항 정리, 요구사항 검토, 백로그 항목화, 설계, 계획, 계획과 수락 기준의 대조를 같은 컨텍스트에서 한다.
-- 백로그 항목 하나는 만드는 에이전트 하나(`frontend` 또는 `backend`)가 처음부터 끝까지 맡는다. 세부 설계, 구현, 테스트 코드를 같은 컨텍스트에서 한다. 인계는 두 번이다. 계획에서 만드는 에이전트로, 만드는 에이전트에서 `verifier`로.
-- `verifier`는 코드를 읽는 검토(`change-review`)와 실행해서 하는 검증(`qa-verification`)을 스킬로 나눠 갖는다. 만든 쪽의 판단을 물려받지 않는다.
+- 백로그 항목 하나는 만드는 에이전트 하나(`frontend` 또는 `backend`)가 처음부터 끝까지 맡는다. 세부 설계, 구현, 테스트 코드를 같은 컨텍스트에서 한다. 개발 phase의 인계는 계획에서 만드는 에이전트로 가는 한 번이다. `verifier`는 QA phase에서 기준 커밋을 본다.
+- `verifier`는 코드를 읽는 검토(`change-review`)와 실행해서 하는 검증(`qa-verification`)을 스킬로 나눠 갖는다. 만든 쪽의 판단을 물려받지 않는다. QA phase에서만 돈다.
 - `research`는 질문을 서로 독립인 하위 질문으로 나눠 세션 안의 서브에이전트에 병렬로 맡기고, 출처를 확인한 리포트 하나를 돌려준다. 일을 나눠 맡기는 팬아웃은 `research`만 한다.
 - 기본은 기존 에이전트에 스킬을 더하는 것이다. 에이전트를 새로 만드는 것은 세 기준 가운데 하나가 사실일 때뿐이다: 기존 에이전트에 넣으면 컨텍스트가 불어나 성능이 떨어지는 것이 관찰됐다, 다른 일과 병렬로 돌고 끝나면 그 컨텍스트를 버려도 된다, 도구나 지시가 기존 에이전트의 것과 부딪친다. 직함이 다르다는 것은 이유가 아니다.
 
@@ -63,7 +63,7 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 **phase 진행과 승인**
 
 ```
-새 요구 · 지정 백로그 ID · 한 phase 위임 → 설계·계획 → 실행 승인 → 실행·QA → 완료 처리 → 하네스 회고 → commit과 PR 승인
+새 요구 · 지정 백로그 ID · 한 phase 위임 → 설계·계획 → 실행 승인 → 실행·전체 테스트 → 완료 처리 → 하네스 회고 → commit과 PR 승인
 ```
 
 - 새 요구는 PM이 PRD·SRS·백로그에 반영하고, 같은 세션에서 누락과 실행 가능성을 검토한다. 사용자가 전체 반영 여부와 이번 묶음을 확인한 뒤 같은 세션이 설계·계획으로 잇는다. 지정 ID는 PM이 바로 설계한다. 두 경로 모두 설계와 실행 계획을 승인받는다.
@@ -80,8 +80,8 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 | `research` | 읽기 전용 조사. 하위 질문을 세션 안 서브에이전트에 병렬로 맡기고 조사 리포트 하나를 돌려준다 | `research`, `docs-management` |
 | `frontend` | 화면 하나의 UX·UI 설계, 프론트엔드 개발, 테스트 코드 | `frontend-ux`, `frontend-ui`, `frontend-dev`, `frontend-test`, `docs-management` |
 | `backend` | 데이터베이스, 백엔드 개발, 성능, 보안 | `backend-db`, `backend-dev`, `backend-performance`, `backend-security`, `docs-management` |
-| `verifier` | 중간 변경 리뷰(읽기), 영역별 끝 검증(읽기와 실행), 재검 | `change-review`, `qa-verification`, `docs-management` |
-| `doc-steward` | 장부의 `## 라이브 문서 확인`에 행이 있을 때 QA 뒤 제품 문서 정합성 확인, 색인과 연결 관리 | `docs-management` |
+| `verifier` | QA phase의 장부 정리, 영역별 끝 검증(읽기와 실행), 재검 | `change-review`, `qa-verification`, `docs-management` |
+| `doc-steward` | 장부의 `## 라이브 문서 확인`에 행이 있을 때 전체 테스트 뒤 제품 문서 정합성 확인, 색인과 연결 관리 | `docs-management` |
 | `harness-engineer` | 조건이 맞을 때 문서 확인 뒤 회고와 근거 있는 하네스 개선 | `harness-retro`, `docs-management` |
 
 명단의 원본은 `docs/harness/agents.md`다. `frontend`와 `backend`의 스킬 여덟 개는 이름과 틀만 깔린다. `setup`의 7단계가 `agent-author`의 "스킬 본문 채우기"로 프로젝트의 기술과 지난 작업을 보고 채우고, 두 에이전트의 편집 범위도 그때 정한다.
@@ -95,7 +95,7 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 | `compact-gate` hook | 코디네이터가 tool call을 연속 실행하는 중이면 자동 컨텍스트 압축을 다음 턴 경계로 미룬다 |
 | `worker-intake-context` hook | 워커가 시작될 때 워커용 규칙을 컨텍스트에 주입한다 |
 | `secret-gate` hook | Playwright MCP 입력에 쿠키, 토큰, 비밀번호가 들어가거나 쿠키를 읽으려 하면 차단한다. 넣은 값이 대화 기록에 남는 것을 막는다 |
-| `orca-launch.mjs` | 실행 Run에서 승인된 Task 배정으로 워커를 기동하고 탭에 역할·모델·effort를 표시한다. 의존 관계 등록, 준비된 Task 조회, 결정 대기, 실패 처리, 재시도를 지원한다. `skip` 명령은 `conditional: true`인 Task나 `rounds`의 수정·재검 Task를 워커 없이 닫는다 |
+| `orca-launch.mjs` | 실행 Run에서 승인된 Task 배정으로 워커를 기동하고 탭에 역할·모델·effort를 표시한다. 의존 관계 등록, 준비된 Task 조회, 결정 대기, 실패 처리, 재시도를 지원한다. `skip` 명령은 `conditional: true`인 Task나 `rounds`의 수정·재검 Task를 워커 없이 닫는다. `approve --standing`은 QA 작업 단위뿐인 계획을 QA 워크트리에 적어 둔 상시 승인으로 승인한다 |
 | `tree-snapshot.mjs` | 작업 폴더 전체를 실제 인덱스와 작업 트리를 건드리지 않고 트리로 찍고(`take`), 두 트리의 변경 파일을 낸다(`diff`) |
 | `defect-ledger.mjs` | 리포트의 `## 결함` 표를 장부의 `## 결함 원장`에 옮긴다. High는 증거와 영향 근거를 확인한 뒤 등록하며, 과거 열린 High는 같은 출처의 근거를 보완할 수 있다 |
 | `model-selection.mjs` | 모델 배정표를 검증한다 (존재하지 않는 에이전트, 중복 행, 지원하지 않는 조합) |
@@ -127,18 +127,21 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 
 - 점수는 에이전트가 아니라 Task에 붙는다. PM은 BL에 구조 복잡도·불확실성·실패 영향·검증 근거를 남기고, 계획에서 Task마다 C·U·R·V의 값과 근거를 적는다. `model-routing.mjs plan`이 model과 effort를 계산하고, 해석에 따라 배정이 달라질 때만 Haiku로 점수를 확인한다. 사용자는 DAG에서 추천을 검토하고 직접 고정하거나 기동 직전 재평가를 위임한다. 코디네이터는 승인된 런타임과 치환표에서 최종 배정을 적용한다.
 - 모델 표에서 메모가 `고정`으로 시작하는 행만 고정 행이고, 그 밖의 행은 model이 `산정`이든 값이 적혀 있든 산정 행이다. 산정 행의 Task는 점수 없이 뜨지 않는다. 기동 스크립트는 기본값으로 넘어가지 않고 거부한다. 계획 밖에서 띄우는 워커(설계 전의 `research` 등)는 `--assessment`로 점수를 함께 넘긴다.
-- PM의 기획 세션은 `setup`에서 고른 model과 effort 하나로 뜬다(기본 fable/xhigh). 요구에서 계획까지 한 세션이 이 값으로 잇는다. [배정 기준과 Astra ultra 치환](template/docs/harness/model-selection.md)
+- PM의 기획 세션은 `setup`에서 고른 model과 effort 하나로 뜬다(기본 fable/high). 요구에서 계획까지 한 세션이 이 값으로 잇는다. [배정 기준과 Astra ultra 치환](template/docs/harness/model-selection.md)
 - 표를 수정하면 다음 계획부터 적용된다. 현재 Run의 Task 배정을 바꾸려면 해당 배정과 DAG를 갱신하고 다시 승인받는다.
 
 **검증이 수렴한다**
 
 - 테스트 실패는 원본에 보존한다. 사용자 영향이 미확인이면 조사를 인계한다. 필수 검사가 실패하면 완료를 보류하고, 자동 수정에는 증거와 영향 근거가 있는 열린 High만 넣는다. [검증 기준](template/docs/harness/verification.md)
-- 구현 담당은 변경한 동작과 그 영향을 받는 경로만 테스트한다. 전체 테스트는 끝 QA에서 코디네이터가 한 번 돌린다. 통과 후 수정할 것이 없으면 그 결과로 완료를 판정한다.
-- 수정은 결함마다 재현 테스트를 남기고, 수정 뒤에는 원래 실패와 영향받는 인접 동작을 확인한다. 영향 범위를 한정하기 어렵거나 프로젝트의 필수 게이트가 요구하면 전체 검사를 다시 돌린다. 재검증은 재현 테스트가 없는 결함만 그 결함의 재현 여부를 확인한다. 재검증 중에 새로 찾은 High도 남은 High로 센다. fix loop는 최대 2회이고, 그 뒤에도 High가 남아 3회째가 필요해지면 중단하고 사용자에게 묻는다.
+- 구현 담당은 변경한 동작과 그 영향을 받는 경로만 테스트한다. 개발 phase에는 검증 워커가 없다. 전체 테스트는 구현이 모두 끝난 뒤 코디네이터가 한 번 돌리고, 통과하면 그 결과로 완료를 판정해 PR을 올린다.
+- 전체 테스트에서 실패한 테스트는 그 phase 안에서 끝낸다. 이번 변경이 제품을 틀리게 했으면 고치고(수정 루프는 최대 2회, 그 뒤에도 High가 남으면 사용자에게 묻는다), 기대값이 낡았으면 테스트를 고치고, 요구사항이 없어졌으면 테스트를 지우고, 이번 변경과 무관하면 `격리: <백로그 ID> <이유>`로 건너뛰게 하고 백로그에 올린다. 실패한 채 다음 phase로 넘기지 않는다. 수정 뒤에는 원래 실패와 영향받는 인접 동작만 다시 돌린다.
 - 구현한 에이전트가 자신의 결과를 승인하지 않는다. 구현 Task는 테스트를 먼저 작성한다(TDD).
-- 끝 검증은 영역마다 `verifier` Task 하나가 코드 읽기와 실행을 함께 하고, 영역별 워커가 동시에 돈다. 브라우저를 쓰는 검증도 같다. `.claude/settings.json`의 `PLAYWRIGHT_MCP_ISOLATED`, `PLAYWRIGHT_MCP_HEADLESS` 두 줄이 워커마다 브라우저를 따로 띄우게 한다.
+- 무거운 검증은 QA phase가 한다. QA 워크트리(한 번 만들어 계속 쓰는 QA 전용 git 워크트리)의 세션에 "QA 돌려"라고 하면 기준 브랜치를 당겨 와 지난 QA 이후의 변경 전체를 본다. 먼저 테스트 케이스 장부에서 없어진 줄을 지우고, 영역마다 `verifier` Task 하나가 코드 읽기와 실행을 함께 하며 영역별 워커가 동시에 돈다. QA는 찾기만 하고 고치지 않는다. 결함은 백로그로 가고 개발 phase가 최신 코드에서 재현한 뒤 고친다. 브라우저를 쓰는 검증도 같다. `.claude/settings.json`의 `PLAYWRIGHT_MCP_ISOLATED`, `PLAYWRIGHT_MCP_HEADLESS` 두 줄이 워커마다 브라우저를 따로 띄우게 한다.
 - 이 두 줄은 프로젝트의 모든 세션에 적용된다. 직접 여는 세션(창구 포함)에서 창이 보이고 로그인 상태가 유지되는 브라우저를 쓰려면 `claude --settings .claude/front-desk.settings.json`으로 연다.
-- 혼자 써야 하는 자원(GPU, Blender MCP 등)을 쓰는 검증은 나누지 않는다. 구현 Task는 그 자원 없이 도는 간단한 코드 테스트로 끝내고, 그 자원을 쓰는 검증은 구현이 모두 끝난 뒤 Task 하나가 한 번 돌린다.
+- 혼자 써야 하는 자원(GPU, Blender MCP 등)을 쓰는 검증은 나누지 않는다. 구현 Task는 그 자원 없이 도는 간단한 코드 테스트로 끝내고, 그 자원을 쓰는 테스트는 코디네이터의 전체 테스트가, 그 자원을 쓰는 검증은 QA phase의 Task 하나가 한 번 돌린다.
+- QA 워크트리에 사용자의 상시 승인을 적어 두면(`_workspace/qa/qa-settings.json`) QA 계획은 승인 질문 없이 돈다. 계획이 QA 작업 단위뿐이고 제품 코드와 테스트 코드를 고치는 Task가 없을 때만이다. push와 PR은 언제나 사용자 승인 뒤다. 예약 장치는 키트가 만들지 않는다. 절차는 `coordinator` 스킬의 `references/qa-front-desk.md`에 있다.
+- 테스트 케이스 장부와 추적표는 QA phase만 고친다. QA마다 `docs/09-testing/test-cases.md`의 `## QA 기록`에 기준 커밋과 판정 한 줄이 남는다.
+- PR을 올리기 전에 창구가 버전명을 달지 묻는다. 단다고 하면 PR 제목이 `[<버전명>] <요약>`이 된다.
 
 **승인 절차를 우회할 수 없다**
 
@@ -212,7 +215,7 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 대상 프로젝트의 루트에서 Claude Code를 열고 `/orca-teamagent-harness-kit:setup`을 실행한다(또는 "하네스 키트 세팅해줘"). skill은 아홉 단계로 진행된다.
 
 1. **환경 점검**: git, Orca, Node, superpowers, DAG Swimlane 다이어그램과 Waterfall 다이어그램 skill, Codex, GitHub 원격, 기존 지침 파일(`AGENTS.md`, `CLAUDE.md`)을 확인한다.
-2. **질문 7개**: Codex 사용 여부, 사용자 승인이 필요한 명령, 코디네이터 터미널의 권한 모드, PM의 model과 effort(기본 fable/xhigh), Claude 자동 PR 리뷰 설치 여부, Dependabot(GitHub Actions 주간 갱신) 설치 여부, 코디네이터에서 활성화할 플러그인과 skill.
+2. **질문 7개**: Codex 사용 여부, 사용자 승인이 필요한 명령, 코디네이터 터미널의 권한 모드, PM의 model과 effort(기본 fable/high), Claude 자동 PR 리뷰 설치 여부, Dependabot(GitHub Actions 주간 갱신) 설치 여부, 코디네이터에서 활성화할 플러그인과 skill.
 3. **설치**: 내용이 같은 파일은 건너뛰고, 내용이 다른 기존 파일은 diff를 보여 준 뒤 승인받은 파일만 덮어쓴다. 자동 PR 리뷰를 골랐으면 GitHub 쪽 준비(`gh` 로그인, `CLAUDE_CODE_OAUTH_TOKEN` 시크릿, Claude GitHub 앱)를 확인하고, 빠진 단계를 사용자 확인을 받아 돕는다. 토큰은 사용자가 자기 터미널에서만 다룬다.
 4. **설정 생성**: allowlist `.claude/coordinator.keep.json`을 수정하고 코디네이터 설정 파일을 생성한다.
 5. **검증**: 설치된 self-test와 모델 배정표 검증을 실행한다.
@@ -296,6 +299,15 @@ docs/
 ```
 
 플러그인을 설치한 뒤 대상 프로젝트에서 `/orca-teamagent-harness-kit:agent-toggle`을 실행하면 에이전트 토글과 실시간 에이전트 구조도가 열린다. [스킬 안내](skills/agent-toggle/SKILL.md)
+
+## 0.6.x에서 0.7.0으로 올리기
+
+0.7.0은 개발 phase에서 검증 워커를 빼고 QA phase를 QA 워크트리로 옮겼다. 진행 중인 phase가 있으면 끝낸 뒤에 올린다. 그 phase의 계획은 옛 흐름이다.
+
+1. 플러그인을 올리고 `setup`을 다시 돌린다. 내용이 바뀐 키트 파일은 충돌로 보이므로 diff를 보고 `install --approve <경로,...>`로 승인한다. 프로젝트가 고친 키트 파일은 `사용자가 고침`으로 건너뛰고 출력의 `edited`에 나온다. 그 파일은 옛 흐름으로 남으므로 키트의 바뀐 부분을 손으로 옮기고, 옮긴 경로를 `install --merged <경로,...>`로 알린다. `coordinator`, `plan-orchestrate`, `phase-planning` 스킬이나 역할 파일 `verifier`가 옛 판으로 남으면 개발 phase가 계속 검증 워커를 띄운다. 백로그(`docs/backlog.md`, `docs/backlog-archive.md`)와 하네스 변경 이력(`docs/harness/changelog.md`)은 프로젝트의 기록이라 setup이 덮어쓰지 않는다.
+2. 모델 표(`docs/harness/model-selection.md`)는 사용자 소유라 setup이 고치지 않는다. `## 배정 표`에서 `verifier | 중간 변경 리뷰` 줄을 지우고 `verifier | 장부 정리`와 `product-manager | QA 결함 등록` 줄을 틀에서 옮긴다. 옮기지 않아도 기동은 `*` 기본 줄로 되지만, 역할 파일 검사(`agent-definition.mjs`)가 표에 없는 작업 단위를 실패로 적는다.
+3. QA를 돌리려면 QA 워크트리를 한 번 만든다(`coordinator` 스킬의 `references/qa-front-desk.md` 1절).
+4. 테스트 케이스 장부에 쌓인 옛 줄은 첫 QA의 장부 정리가 지운다. 첫 QA는 그만큼 길다.
 
 ## 0.6.0에서 올리기
 
