@@ -8,7 +8,7 @@ description: 이 프로젝트에 하네스를 세운다. "하네스 키트 세�
 프로젝트 루트에서 실행한다. 아래 경로는 플러그인 안의 것이다.
 
 - 스크립트: `${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/setup.mjs`
-- 틀: `${CLAUDE_PLUGIN_ROOT}/template` (Codex를 고르면 `${CLAUDE_PLUGIN_ROOT}/template-codex`도)
+- 틀: `${CLAUDE_PLUGIN_ROOT}/template` (Codex를 고르면 `${CLAUDE_PLUGIN_ROOT}/template-codex`도, 자동 PR 리뷰나 Dependabot을 고르면 `${CLAUDE_PLUGIN_ROOT}/template-github`의 그 파일도)
 - 세션 분석: `${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/session-digest.mjs`
 - 모델 표: `${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/model-table.mjs`
 - 기반 설계 절차: [references/foundation.md](references/foundation.md)
@@ -48,13 +48,14 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/setup.mjs" inspect --target .
 | `superpowers` | 계획 도구(`brainstorming`, `writing-plans`)가 없다고 알린다 |
 | `globalDiagramSkills` | 참인 그림 스킬은 전역 사본을 쓰고 프로젝트에 깔지 않는다 |
 | `codex` | Codex를 함께 쓸 수 없다. 2단계의 Codex 질문에 이 사실을 붙인다 |
+| `githubRemote` | origin이 GitHub 저장소가 아니다. 2단계의 자동 PR 리뷰·Dependabot 질문에 "GitHub 원격이 없어 파일만 깔리고, 원격을 붙이기 전에는 돌지 않는다"를 붙인다 |
 | `existing` | 이미 있는 지침·설정 파일. 3단계에서 충돌로 올라올 수 있다고 알린다 |
 
 `migration`이 비어 있지 않으면 옛 명단(`docs/harness/team-org.md`)을 쓰던 0.5.1 프로젝트다. 3단계 깔기가 물러난 파일을 지우고 7단계가 옛 역할을 옮기므로, 작업 트리를 먼저 커밋해 달라고 하고 답을 기다린다. 되돌릴 때는 그 커밋으로 돌아간다. `migration`은 옮기기의 마지막 단계가 `docs/harness/team-org.md`를 지울 때까지 남으므로 7단계에서 `inspect`를 다시 돌려도 같은 값을 받는다.
 
 `existing`에 `package.json`이나 `Makefile`이 있으면 읽어서 프로젝트의 검증 명령(테스트, 린트, 빌드)을 찾아 보고에 적는다. 없으면 없다고 적는다.
 
-## 2. 질문 (다섯 개, 두 번에 나눠)
+## 2. 질문 (일곱 개, 세 번에 나눠)
 
 **첫 번째 (질문 도구로 네 개).**
 
@@ -63,7 +64,12 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/setup.mjs" inspect --target .
 3. 코디네이터 터미널의 권한 모드: `default` / `acceptEdits` / `bypassPermissions`. `default`와 `acceptEdits`에서는 승인 목록에 없는 셸 명령마다 코디네이터가 승인 화면에서 멈추고, 사용자가 그 터미널에서 직접 승인해야 이어진다(멈추면 Orca가 창구에 `escalation`으로 알린다). 지켜보지 않고 돌릴 것이면 `bypassPermissions`를 고르라고 함께 알린다. 승인이 필요한 명령은 권한 질문이 실제로 뜨는 세션만 실행한다는 것을 함께 알린다. 승인 없이 도는 모드면 코디네이터는 커밋까지만 하고 push와 PR은 창구에 넘긴다.
 4. PM의 model과 effort: `fable/high` (권장) / `opus/high` / 직접 적기. model은 `fable`·`opus`·`sonnet`, effort는 `medium`·`high`·`xhigh`·`max` 가운데서 고른다. 요구에서 계획까지 `product-manager` 한 세션이 이 값 하나로 뜬다고 함께 알린다. 답은 모델 표의 `product-manager | 기획` 행에 들어간다. 목록 밖의 값은 3단계가 거절한다.
 
-**두 번째 (코디네이터에 남길 플러그인과 스킬).** 이 기계의 목록을 읽는다.
+**두 번째 (질문 도구로 두 개, 추천값 `예`를 먼저 둔다).**
+
+5. Claude 자동 PR 리뷰를 깔까 (예 / 아니오). `.github/workflows/claude-code-review.yml`, `.github/review-prompt.md`, `.github/prompt-audit-prompt.md`를 깐다. PR마다 Claude가 리뷰 코멘트를 달고, 지침 md를 바꾼 PR에는 prompt audit 코멘트를 단다. 리뷰 기준은 이 틀의 `change-review` 스킬과 `docs/harness/verification.md`다. 돌리려면 저장소 시크릿 `CLAUDE_CODE_OAUTH_TOKEN`과 Claude GitHub 앱이 필요하고, 3단계 뒤 그 준비를 확인해 돕는다고 함께 알린다. 토큰을 쓴다는 것도 알린다.
+6. Dependabot을 깔까 (예 / 아니오). `.github/dependabot.yml`로 GitHub Actions를 매주 갱신하는 PR을 받는다. 자동 PR 리뷰의 액션은 SHA로 고정돼 있어 이 PR로 올린다.
+
+**세 번째 (코디네이터에 남길 플러그인과 스킬).** 이 기계의 목록을 읽는다.
 
 ```sh
 node "${CLAUDE_PLUGIN_ROOT}/template/.claude/scripts/coordinator-settings.mjs" inventory
@@ -82,9 +88,13 @@ node "${CLAUDE_PLUGIN_ROOT}/template/.claude/scripts/coordinator-settings.mjs" i
   "codex": false,
   "approvalPrefixes": ["git push"],
   "coordinatorPermissionMode": "default",
-  "pm": { "model": "fable", "effort": "high" }
+  "pm": { "model": "fable", "effort": "high" },
+  "prReview": true,
+  "dependabot": true
 }
 ```
+
+`prReview`·`dependabot`이 없는 옛 answers 파일은 `아니오`로 본다. 다시 실행할 때 두 질문을 묻고 답을 더한다.
 
 남길 목록은 이 파일에 넣지 않고 4단계에서 쓴다.
 
@@ -109,6 +119,7 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/setup.mjs" install --target . -
 - 그 라우팅을 프로젝트가 고쳤거나(조건을 바꾼 행, 충돌하는 추가 규칙, 옛 문구 중복, 일부만 새 문구), 위치를 정할 수 없으면 그 파일의 라우팅은 쓰지 않고 출력의 `routing`에 경로·줄·현재(`current`)·제안(`proposed`)·충돌 줄(`conflicts`)과 `id`로 적는다.
 - 전역에 있는 그림 스킬은 건너뛴다(사유 `전역에 있음`).
 - `.claude/coordinator.keep.json`이 없으면 `coordinator-settings.mjs init-keep`으로 만들고, `permissionMode`에 고른 권한 모드를 넣는다.
+- `prReview`가 참이면 `template-github`의 리뷰 파일 세 개를, `dependabot`이 참이면 `.github/dependabot.yml`을 다른 파일과 같은 규칙으로 깐다. 다른 이름의 기존 워크플로는 건드리지 않는다. 내용이 다른 기존 `dependabot.yml`은 병합하지 않고 충돌로 올린다. 그 파일에 `github-actions` 항목이 없으면 손으로 넣을 항목을 `notices`에 적는다.
 
 출력의 `conflicts`가 비지 않으면(코드 2) 내용이 다른 기존 파일이다. 생성된 Agent TOML은 프로젝트의 `.claude/agents/<이름>.md`와 이름·설명·본문을 대조한다. 틀에서 복사하는 파일은 아래 명령으로 차이를 보여 준다.
 
@@ -133,6 +144,39 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/setup.mjs" install --target . -
 `--routing`은 고른 항목의 줄만 바꾼다. 같은 파일의 다른 항목, 파일의 나머지 내용은 그대로 둔다. 파일 전체 덮어쓰기 승인(`--approve`)은 이 선택을 대신하지 않으므로, 라우팅을 고치려고 `--approve`를 권하지 않는다. 보여 준 뒤 그 줄이 바뀌었으면 `id`가 맞지 않아 적용하지 않고 출력의 `stale`에 적는다. 그때는 새 `routing` 항목을 다시 보여 주고 다시 묻는다.
 
 출력의 `notices`는 그대로 보여 준다. 출력의 `edited`는 프로젝트가 고쳤고 키트의 내용도 바뀐 파일이다(0.5.1 프로젝트면 모델 표, `AGENTS.md`, 프로젝트가 고친 기본 역할 파일과 `docs/DOCUMENTATION_INDEX.md`). 목록을 사용자에게 보여 주고, 사용자가 승인한 경로만 `install --approve <경로>`로 덮어쓴다. 목록 전체를 묻지 않고 승인하지 않는다. 프로젝트가 이미 손으로 옮긴 파일도 설치 기록에 옛 설치의 해시가 남아 있어 다음 실행에서 `edited`에 다시 나오는데, 승인하면 키트의 내용으로 바뀌어 프로젝트가 쓴 내용(`AGENTS.md`면 프로젝트의 절)이 사라지므로 다시 승인을 권하거나 스스로 승인하지 않고, 사용자가 그 경로를 다시 고를 때만 덮어쓴다. 덮어쓰면 프로젝트가 고친 줄이 사라지므로 종류마다 이렇게 권한다. 기본 역할 파일은 승인한 뒤 프로젝트가 고친 줄을 git에서 다시 넣는다. 모델 표는 승인한 뒤 프로젝트의 행과 사용자가 고정한 값을 git에서 다시 넣거나, 손으로 옮긴다. `AGENTS.md`는 프로젝트의 절이 들어 있으므로 `## 하네스` 절을 손으로 옮긴다(승인했다면 프로젝트의 절을 git에서 되살린다). `docs/DOCUMENTATION_INDEX.md`는 옮기기 절차대로 한다. 키트의 바뀐 부분을 손으로 옮긴 파일은 `install --merged <경로,...>`로 알린다. 설치 기록이 지금 키트의 내용을 가리키게 되어, 그 파일은 키트가 다시 바뀔 때까지 `edited`에 나오지 않는다. 파일은 덮어쓰지 않는다. 설치 기록에 없어 매번 충돌로 올라오는 프로젝트 소유 파일(예: 프로젝트가 직접 쓴 `AGENTS.md`)도 같은 방법으로 충돌에서 뺀다. 바뀐 부분을 옮기지 않은 파일에는 쓰지 않는다. 그러면 옛 흐름이 남은 채로 목록에서 사라진다. 승인하지 않은 파일은 0.5.1 판으로 남아 7단계에서 부르는 agent-author의 "0.5.1 프로젝트 옮기기" 5단계대로 옮긴다고 알린다. 옮기기 전에는 5단계 검증이 그 파일 때문에 실패할 수 있다(예: 모델 표에 행이 없는 에이전트).
+
+### GitHub 준비 (자동 PR 리뷰를 골랐을 때만)
+
+상태를 읽는다. 읽기만 하고, 시크릿은 이름이 있는지만 본다.
+
+```sh
+node "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/setup.mjs" github --target .
+```
+
+| 칸 | 값 | 뜻 |
+| --- | --- | --- |
+| `gh` | 거짓 | gh CLI가 없다 |
+| `login` | 거짓 | `gh auth login`이 안 됐다 |
+| `repo` | null | origin이 GitHub이 아니다 |
+| `permission` | `ADMIN`이 아님 | 시크릿을 보거나 넣을 수 없다 |
+| `secret` | 참 / 거짓 / null | `CLAUDE_CODE_OAUTH_TOKEN` 있음 / 없음 / 확인 불가 |
+| `app` | 늘 null | gh의 사용자 토큰으로는 앱 설치를 읽을 수 없다 |
+
+표로 보여 주고, 빠진 단계마다 할지 묻고 답을 받은 뒤 돕는다. 거절한 단계는 하지 않고 9단계 보고의 남은 일에 적는다.
+
+- **시크릿이 없을 때.** 토큰은 이 세션을 거치지 않는다. `claude setup-token`이나 `gh secret set`을 Bash 도구나 `!` 접두어로 돌리지 않는다. 출력과 입력이 대화 기록에 남는다. 사용자에게 자기 터미널(다른 창)에서 아래 두 줄을 실행하라고 보여 준다. 이미 가진 토큰이 있으면 첫 줄은 건너뛴다.
+
+  ```sh
+  claude setup-token
+  gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo <repo>
+  ```
+
+  두 번째 줄은 값을 묻는 입력에 토큰을 붙여 넣는다. 사용자가 했다고 하면 `github` 명령을 다시 돌려 `secret`이 참인지 보여 준다.
+- **앱.** "Claude GitHub 앱 설치 페이지를 열까요?"를 묻고, 예면 `https://github.com/apps/claude/installations/new`를 연다(Windows `start "" <주소>`, macOS `open`, Linux `xdg-open`). 설치했는지는 사용자의 답으로 받고, 실제로 도는지는 첫 PR에 `claude[bot]` 코멘트가 달리는지로 본다고 알린다. `/install-github-app`은 권하지 않는다. 자기 워크플로를 따로 만들어 이 워크플로와 겹칠 수 있다.
+- **토큰.** 토큰 값을 묻거나 받지 않고, 파일·answers·보고·로그에 쓰지 않는다. 사용자가 대화에 토큰을 붙여 넣으면 쓰지 말고, 그 토큰을 폐기하고 새로 발급하라고 권한다.
+- **수동.** `gh`가 없거나, 로그인이 안 됐거나, `ADMIN`이 아니거나, `repo`가 null이면 위 대신 세 줄로 안내한다. ① 저장소 Settings > Secrets and variables > Actions에 `CLAUDE_CODE_OAUTH_TOKEN`을 넣는다(`claude setup-token`으로 발급). ② github.com/apps/claude를 설치한다. ③ Dependabot은 `.github/dependabot.yml`만 있으면 돈다.
+
+워크플로를 처음 더하는 PR은 액션이 그 워크플로 파일을 검증하느라 자기 자신을 리뷰하지 못하고 "코멘트 0건"으로 실패할 수 있다고 함께 알린다.
 
 ## 4. 생성
 
@@ -183,6 +227,7 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/setup/scripts/setup.mjs" verify --target .
 사용자에게 다음을 알린다. Orca 틀을 깔지 않았으면 6단계의 것만 알린다.
 
 - 깔린 것: 3단계의 `written`, 라우팅만 바꾼 `routed`.
+- 자동 PR 리뷰·Dependabot: 깔았는지, GitHub 준비 표의 마지막 상태와 남은 단계. 리뷰를 깔았으면 PR 지시어(`[skip review]`, `review-rounds: N`, `Review-Applied:`, `review-model:`, `review-effort:`, `audit-rounds: N`)는 `.github/workflows/claude-code-review.yml`의 머리 주석이 정본이라고 알린다.
 - 라우팅 선택: `routing` 항목마다 고른 답(유지, 적용, 손으로 넣기)과 남은 항목.
 - 건너뛴 것: `skipped`와 사유, 승인받지 못한 `conflicts`.
 - 실패한 검증: 5단계 표의 ❌ 줄, 8단계 `node .claude/scripts/model-selection.mjs check`가 실패했으면 그 출력.

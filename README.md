@@ -4,7 +4,7 @@
 
 **Orca 기반 멀티 에이전트 하네스를 새 프로젝트에 한 번에 설치하는 Claude Code 플러그인.**
 
-창구는 실행 승인 전까지 `product-manager` 한 세션에 기획을 맡기고, 승인 뒤에는 코디네이터가 계획의 Task를 지식 단위 에이전트에게 직접 배정한다. 설치용 `setup`과 에이전트·스킬 구성용 `agent-author`를 제공한다. 프로젝트용 파일은 `template/`에, 선택 설치하는 Codex 파일은 `template-codex/`에 있다.
+창구는 실행 승인 전까지 `product-manager` 한 세션에 기획을 맡기고, 승인 뒤에는 코디네이터가 계획의 Task를 지식 단위 에이전트에게 직접 배정한다. 설치용 `setup`과 에이전트·스킬 구성용 `agent-author`를 제공한다. 프로젝트용 파일은 `template/`에, 선택 설치하는 Codex 파일은 `template-codex/`에, Claude 자동 PR 리뷰와 Dependabot 파일은 `template-github/`에 있다.
 
 > **기본 환경: Orca + Superpowers + TeamAgent Harness**
 >
@@ -214,9 +214,9 @@ claude plugin install orca-teamagent-harness-kit@orca-teamagent
 
 대상 프로젝트의 루트에서 Claude Code를 열고 `/orca-teamagent-harness-kit:setup`을 실행한다(또는 "하네스 키트 세팅해줘"). skill은 아홉 단계로 진행된다.
 
-1. **환경 점검**: git, Orca, Node, superpowers, DAG Swimlane 다이어그램과 Waterfall 다이어그램 skill, Codex, 기존 지침 파일(`AGENTS.md`, `CLAUDE.md`)을 확인한다.
-2. **질문 5개**: Codex 사용 여부, 사용자 승인이 필요한 명령, 코디네이터 터미널의 권한 모드, PM의 model과 effort(기본 fable/high), 코디네이터에서 활성화할 플러그인과 skill.
-3. **설치**: 내용이 같은 파일은 건너뛰고, 내용이 다른 기존 파일은 diff를 보여 준 뒤 승인받은 파일만 덮어쓴다.
+1. **환경 점검**: git, Orca, Node, superpowers, DAG Swimlane 다이어그램과 Waterfall 다이어그램 skill, Codex, GitHub 원격, 기존 지침 파일(`AGENTS.md`, `CLAUDE.md`)을 확인한다.
+2. **질문 7개**: Codex 사용 여부, 사용자 승인이 필요한 명령, 코디네이터 터미널의 권한 모드, PM의 model과 effort(기본 fable/high), Claude 자동 PR 리뷰 설치 여부, Dependabot(GitHub Actions 주간 갱신) 설치 여부, 코디네이터에서 활성화할 플러그인과 skill.
+3. **설치**: 내용이 같은 파일은 건너뛰고, 내용이 다른 기존 파일은 diff를 보여 준 뒤 승인받은 파일만 덮어쓴다. 자동 PR 리뷰를 골랐으면 GitHub 쪽 준비(`gh` 로그인, `CLAUDE_CODE_OAUTH_TOKEN` 시크릿, Claude GitHub 앱)를 확인하고, 빠진 단계를 사용자 확인을 받아 돕는다. 토큰은 사용자가 자기 터미널에서만 다룬다.
 4. **설정 생성**: allowlist `.claude/coordinator.keep.json`을 수정하고 코디네이터 설정 파일을 생성한다.
 5. **검증**: 설치된 self-test와 모델 배정표 검증을 실행한다.
 6. **기반 설계**: 프로젝트의 검증 명령을 실제로 실행해 통과한 것만 지침에 기록하고, 금지 명령(`permissions.deny`), 문서 라우팅, 토큰 기준선을 정한다.
@@ -294,6 +294,8 @@ docs/
   harness/                       모델 배정표, 에이전트 명단, changelog, 하네스 템플릿
     templates/product-docs/      라이브 문서 양식 12개
 .agents/skills/                  Codex용 포인터 (Codex 사용을 선택했을 때만)
+.github/workflows/claude-code-review.yml, review-prompt.md, prompt-audit-prompt.md   Claude 자동 PR 리뷰 (골랐을 때만)
+.github/dependabot.yml           GitHub Actions 주간 갱신 (골랐을 때만)
 ```
 
 플러그인을 설치한 뒤 대상 프로젝트에서 `/orca-teamagent-harness-kit:agent-toggle`을 실행하면 에이전트 토글과 실시간 에이전트 구조도가 열린다. [스킬 안내](skills/agent-toggle/SKILL.md)

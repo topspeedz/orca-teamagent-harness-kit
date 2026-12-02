@@ -3,6 +3,7 @@
 // Usage: node setup.mjs inspect --target <dir>
 //        node setup.mjs install --target <dir> --answers <json file> [--approve <path,...>] [--merged <path,...>] [--routing <id,...>]   exit 2 when unapproved conflicts remain
 //        node setup.mjs verify --target <dir>                                              exit 1 when a check fails
+//        node setup.mjs github --target <dir>     GitHub readiness for the PR review workflow (read only; never prints a secret value)
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -14,6 +15,13 @@ import { readRoster } from '../../../template/.claude/scripts/roster.mjs';
 
 const TEMPLATE = fileURLToPath(new URL('../../../template', import.meta.url));
 const CODEX = fileURLToPath(new URL('../../../template-codex', import.meta.url));
+const GITHUB = fileURLToPath(new URL('../../../template-github', import.meta.url));
+// answers key -> files under template-github installed when that answer is true
+const GITHUB_FILES = {
+  prReview: ['.github/workflows/claude-code-review.yml', '.github/review-prompt.md', '.github/prompt-audit-prompt.md'],
+  dependabot: ['.github/dependabot.yml'],
+};
+const REVIEW_SECRET = 'CLAUDE_CODE_OAUTH_TOKEN';
 const KEEP = '.claude/coordinator.keep.json';
 const SETTINGS = '.claude/settings.json';
 const GATE_CONFIG = '.claude/hooks/approval-gate.config.json';
@@ -53,6 +61,30 @@ function walk(dir, base = dir, out = []) {
   return out;
 }
 
+// owner/name from an origin URL on github.com, else null
+export function githubRepo(url) {
+  return /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(url ?? '')?.[1] ?? null;
+}
+
+// What the PR review workflow needs on GitHub. Only names and states: a secret's value is never asked for or returned.
+// null = could not be checked (no gh, not logged in, no GitHub remote, no admin right); the app install cannot be read with a user token.
+export function githubStatus(target, { run, exists }) {
+  const out = (cmd, args) => { try { return run(cmd, args).trim(); } catch { return null; } };
+  const repo = githubRepo(out('git', ['-C', target, 'remote', 'get-url', 'origin']));
+  const s = { gh: out('gh', ['--version']) !== null, login: false, repo, permission: null, secret: null, app: null,
+    files: Object.fromEntries(Object.values(GITHUB_FILES).flat().map((f) => [f, exists(join(target, f))])) };
+  if (!s.gh) return s;
+  s.login = out('gh', ['auth', 'status']) !== null;
+  if (!s.login || !repo) return s;
+  try { s.permission = JSON.parse(out('gh', ['repo', 'view', repo, '--json', 'viewerPermission']) ?? 'null')?.viewerPermission ?? null; } catch { /* unreadable: stays null */ }
+  if (s.permission !== 'ADMIN') return s;
+  try {
+    const names = JSON.parse(out('gh', ['secret', 'list', '--repo', repo, '--json', 'name']) ?? 'null');
+    if (Array.isArray(names)) s.secret = names.some((x) => x.name === REVIEW_SECRET);
+  } catch { /* unreadable: stays null */ }
+  return s;
+}
+
 export function inspect(target, { run, exists, globalSkillsDir }) {
   const out = (cmd, args) => { try { return run(cmd, args).trim(); } catch { return null; } };
   return {
@@ -62,6 +94,7 @@ export function inspect(target, { run, exists, globalSkillsDir }) {
     superpowers: /superpowers@/.test(out('claude', ['plugin', 'list']) ?? ''),
     globalDiagramSkills: Object.fromEntries(DIAGRAM.map((s) => [s, exists(join(globalSkillsDir, s, 'SKILL.md'))])),
     codex: out('codex', ['--version']) !== null,
+    githubRemote: githubRepo(out('git', ['-C', target, 'remote', 'get-url', 'origin'])) !== null,
     existing: EXISTING.filter((p) => exists(join(target, p))),
     migration: exists(join(target, OLD_ROSTER)) ? {
       roster: OLD_ROSTER,
@@ -294,6 +327,13 @@ export function planInstall(templateDir, codexDir, target, answers, ins, choices
   const installed = readRecord(target);
   const sources = walk(templateDir).map((rel) => [join(templateDir, rel), rel]);
   if (answers.codex) sources.push(...walk(codexDir).map((rel) => [join(codexDir, rel), rel]));
+  for (const [key, files] of Object.entries(GITHUB_FILES)) if (answers[key]) sources.push(...files.map((rel) => [join(GITHUB, rel), rel]));
+  if ((answers.prReview || answers.dependabot) && ins.githubRemote === false) {
+    plan.notices.push('origin이 GitHub 저장소가 아니다. .github 파일은 깔지만 GitHub 원격을 붙이기 전에는 자동 PR 리뷰와 Dependabot이 돌지 않는다.');
+  }
+  if (answers.dependabot && existsSync(join(target, GITHUB_FILES.dependabot[0])) && !readFileSync(join(target, GITHUB_FILES.dependabot[0]), 'utf8').includes('github-actions')) {
+    plan.notices.push('기존 .github/dependabot.yml은 병합하지 않는다. 덮어쓰지 않을 거면 updates에 package-ecosystem "github-actions", directory "/", schedule.interval "weekly" 항목을 손으로 넣는다.');
+  }
   sources.push(
     [fileURLToPath(DRAFT_MANIFEST), `${TEMPLATES}/document-drafts.json`],
     [fileURLToPath(new URL('../assets/model-survey.html', import.meta.url)), `${TEMPLATES}/model-survey.html`],
@@ -528,6 +568,7 @@ function main(argv) {
   const target = resolve(opt('--target') ?? '.');
   if (cmd === 'inspect') { console.log(JSON.stringify(inspect(target, DEPS), null, 2)); return 0; }
   if (cmd === 'verify') return verify(target);
+  if (cmd === 'github') { console.log(JSON.stringify(githubStatus(target, DEPS), null, 2)); return 0; }
   if (cmd === 'sync-agent') {
     const result = syncAgents(target, [opt('--agent')]);
     console.log(json(result));
@@ -559,7 +600,7 @@ function main(argv) {
     console.log(JSON.stringify(r, null, 2));
     return r.conflicts.length ? 2 : 0;
   }
-  console.log('usage: setup.mjs inspect|install|verify|sync-agent --target <dir> [--answers <json>] [--approve <path,...>] [--merged <path,...>] [--routing <id,...>] [--agent <name>]');
+  console.log('usage: setup.mjs inspect|install|verify|github|sync-agent --target <dir> [--answers <json>] [--approve <path,...>] [--merged <path,...>] [--routing <id,...>] [--agent <name>]');
   return 1;
 }
 
