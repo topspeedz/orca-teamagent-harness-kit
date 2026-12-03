@@ -40,7 +40,7 @@ node .claude/scripts/orca-launch.mjs coordinator --phase <phase> --spec-file <sp
 
 | 받은 것 | 창구가 하는 것 |
 | --- | --- |
-| `question` | 사용자에게 그대로 묻고 답을 `reply --id <message id>`로 돌려준다. 사용자 결정이면 원문과 날짜를 브리프의 `## 사용자 결정`에 더한다. |
+| `question` | 사용자에게 그대로 묻고(화면에 관한 질문에 이미지가 없으면 선택지마다 그려 함께 보인다) 답을 `reply --id <message id>`로 돌려준다. 사용자 결정이면 원문과 날짜를 브리프의 `## 사용자 결정`에 더한다. |
 | 격리를 묻는 `question` | 사용자에게 격리할지 묻는다. 격리한다고 하면 `product-manager`에게 그 테스트를 고치거나 지우는 백로그 항목을 만들게 해 번호를 받고, 답의 원문과 그 번호를 함께 `reply`로 돌려준다. |
 | `escalation` | 사용자에게 알리고, 사용자의 지시를 아래 `status` 메시지로 전한다. |
 | `worker_done` | 5절의 최종 보고로 간다. |
