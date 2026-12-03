@@ -739,6 +739,14 @@ async function execute(cmd, o, deps) {
     return { demoted, alreadyStarted: dependents.filter((id) => ['dispatched', 'completed'].includes(st[id].status)) };
   };
 
+  // Orca's promotion on a manual status change is not relied on: dependents whose inputs are all completed are made ready here
+  const promote = (m, id) => {
+    const st = statuses(m);
+    return Object.keys(m.tasks).filter((x) => m.tasks[x].deps.includes(id) && st[x].status === 'pending' &&
+      !m.tasks[x].gate && m.transition?.id !== x && m.tasks[x].deps.every((d) => st[d]?.status === 'completed'))
+      .filter((x) => setStatus(m, m.tasks[x].orca, 'ready').ok !== false);
+  };
+
   if (cmd === 'fail') {
     if (!o.id || !o.cause) return fail('사용법: fail --map <map> --id <T01> --cause <원인>');
     try { const m = loadMap(); return { code: 0, out: { id: o.id, ...failTask(m, entry(m), o.cause) } }; } catch (err) { return fail(err.message); }
@@ -762,14 +770,26 @@ async function execute(cmd, o, deps) {
     }
     if (!verdict.ok) {
       const cause = verdict.failed[0] ?? verdict.error ?? '검증 줄에 ✅가 없음';
+      // remembered so that a later passing settle of this Dispatch (a user-approved round cap) can undo the failure
+      if (o.outcome !== 'failed') { e.rejected = o.dispatch; saveMap(m); }
       try { return { code: 1, out: { id: o.id, ok: false, cause, failed: verdict.failed, notes: verdict.notes, ...failTask(m, e, cause) } }; }
       catch (err) { return fail(err.message); }
+    }
+    let restored;
+    if (e.rejected === o.dispatch) {
+      try {
+        const done = setStatus(m, e.orca, 'completed', '--result', '재정산 통과');
+        if (done.ok === false) return fail(`task-update 실패: ${done.error?.message}`);
+        restored = { restored: true, promoted: promote(m, o.id) };
+      } catch (err) { return fail(err.message); }
+      delete e.rejected;
+      saveMap(m);
     }
     const ledger = deps.read(o.ledger);
     const before = new Map(readLedger(ledger).defects.map((d) => [d.id, d.source]));
     const tree = deps.snapshot();
     deps.write(o.ledger, addSnapshot(addDefects(ledger, { source: o.id, round: currentRound(m), defects }), o.id, tree));
-    return { code: 0, out: { id: o.id, ok: true, checked: verdict.checked, notes: verdict.notes, tree,
+    return { code: 0, out: { id: o.id, ok: true, checked: verdict.checked, notes: verdict.notes, tree, ...restored,
       defects: { added: defects.map((d) => d.id).filter((id) => !before.has(id)), existing: defects.filter((d) => before.has(d.id)).map((d) => ({ id: d.id, source: before.get(d.id) })) } } };
   }
 
@@ -829,11 +849,8 @@ async function execute(cmd, o, deps) {
       delete e.skipping;
       saveMap(m);
     }
-    try { st = statuses(m); } catch (err) { return fail(err.message); }
-    // Orca's promotion on a manual status change is not relied on: dependents whose inputs are all completed are made ready here
-    const promoted = Object.keys(m.tasks).filter((id) => m.tasks[id].deps.includes(o.id) && st[id].status === 'pending' &&
-      !m.tasks[id].gate && m.transition?.id !== id && m.tasks[id].deps.every((d) => st[d]?.status === 'completed'))
-      .filter((id) => setStatus(m, m.tasks[id].orca, 'ready').ok !== false);
+    let promoted;
+    try { promoted = promote(m, o.id); } catch (err) { return fail(err.message); }
     return { code: 0, out: { id: o.id, skipped: true, ...(existing ? { existing: true } : {}), promoted } };
   }
 

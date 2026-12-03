@@ -189,7 +189,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   out.push(`| 슬롯 수 | ${pv(plan, 'slots')} | - |`, '', '| 지표 | 값 |', '| --- | --- |');
   const l = led.v;
   const mt = Object.values(mp.v?.tasks ?? {});
-  const started = mt.filter((x) => x.dispatch).length + mt.reduce((n, x) => n + (x.previous?.length ?? 0), 0);
+  const started = mt.reduce((n, x) => n + new Set([x.dispatch, ...(x.attempts ?? []).map((a) => a.dispatch)].filter(Boolean)).size, 0) + mt.reduce((n, x) => n + (x.previous?.length ?? 0), 0);
   // a comma-joined bl ("BL-0001, BL-0002", as the approval accepts) is its separate items; an empty one is none
   const items = new Set(mt.flatMap((x) => [x.bl ?? []].flat().flatMap((b) => String(b).split(',')).map((b) => b.trim()).filter(Boolean)));
   out.push(`| 워커 기동 수 | ${mp.v ? started : NA} |`, `| 항목당 워커 수 | ${items.size ? (started / items.size).toFixed(1) : NA} |`,

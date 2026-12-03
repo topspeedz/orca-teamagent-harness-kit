@@ -1982,6 +1982,26 @@ await ta(async () => {
     const b = await main([...S.slice(0, -4), '--report', 'none.md', '--ledger', 'ledger.md'], (await settling()).deps);
     assert.equal(b.code, 1); assert.match(b.out.cause, /리포트를 읽을 수 없음: none\.md/);
   });
+  // a Task settle itself rejected is completed again when the same Dispatch later passes, and its dependents are readied
+  await ta(async () => {
+    const f = await settling();
+    assert.equal((await main([...S, '--expect', 'missing.ts'], f.deps)).code, 1);
+    const { code, out } = await main(S, f.deps);
+    assert.equal(code, 0, JSON.stringify(out));
+    assert.equal(out.restored, true);
+    assert.deepEqual(out.promoted, ['T02']);
+    assert.equal(f.tasks.get(f.map().tasks.T01.orca).status, 'completed');
+    assert.equal(f.tasks.get(f.map().tasks.T02.orca).status, 'ready');
+    assert.equal(f.map().tasks.T01.rejected, undefined);
+  });
+  // a Task the worker itself reported as failed is not restored by a later settle
+  await ta(async () => {
+    const f = await settling();
+    await main([...S, '--outcome', 'failed'], f.deps);
+    const { out } = await main(S, f.deps);
+    assert.equal(out.restored, undefined);
+    assert.equal(f.tasks.get(f.map().tasks.T01.orca).status, 'failed');
+  });
   // a report from another Dispatch settles nothing and fails nothing
   await ta(async () => {
     const f = await settling();
