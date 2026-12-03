@@ -42,7 +42,7 @@
   ```
 
 - `launch()`는 프로젝트에 설치된 `playwright`를 먼저 쓰고, 없으면 Playwright MCP가 받아 둔 npx 캐시의 복사본을 쓰면서 경고를 찍는다. 캐시 복사본은 버전이 고정되지 않으므로, 수치를 적을 때 경고에 찍힌 버전을 함께 적는다.
-- 브라우저 실행 파일이 없다는 오류(`Executable doesn't exist …`)가 나면 `PW_CHANNEL=chrome`으로 설치된 Chrome을 쓰거나 `npx playwright install chromium`으로 받는다. Playwright MCP는 설치된 Chrome으로 돌 수 있어서, MCP가 된다고 런처가 쓸 브라우저까지 있는 것은 아니다.
+- 런처는 설치된 Chrome을 쓴다. Chrome이 없는 컴퓨터에서는 `npx playwright install chromium`으로 받고 `PW_CHANNEL=chromium`으로 돌린다.
 - 3D·WebGL은 GPU 플래그가 있어야 한다. MCP의 헤드리스 브라우저는 소프트웨어로 그려 프레임이 한 자릿수로 떨어진다. `launch.cjs`의 OS별 플래그 표는 `node .claude/scripts/browser/probe-fps.cjs`로 잰 OS에서만 믿는다. 출력의 renderer에 SwiftShader가 없고 `--no-gpu`와 fps 차이가 나면 그 OS의 `status`를 `measured`로 올린다.
 - **성능 수치는 병렬 부하에서 판정하지 않는다.** 다른 검증이 끝난 뒤 혼자, 여러 번 잰다.
 

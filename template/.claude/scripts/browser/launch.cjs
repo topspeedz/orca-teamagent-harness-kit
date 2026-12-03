@@ -9,9 +9,9 @@
 //
 // 사용:
 //   const { launch, loadSecrets, saveStorageState, log } = require('./.claude/scripts/browser/launch.cjs');
-//   const browser = await launch();                       // headless + 이 OS 의 GPU 플래그
+//   const browser = await launch();                       // 설치된 Chrome, headless + 이 OS 의 GPU 플래그
 //   const browser = await launch({ gpu: false });         // 소프트웨어 렌더 비교용
-//   const browser = await launch({ channel: 'chromium' }); // Playwright ≥1.49: headless 기본은 headless-shell(구 headless). 새 headless 는 channel:'chromium'
+//   const browser = await launch({ channel: 'chromium' }); // Chrome 이 없을 때. npx playwright install chromium 으로 받은 브라우저(Playwright ≥1.49)
 //   const S = loadSecrets();                               // PW_SECRETS_FILE 의 KEY=VALUE. 이후 log() 가 값을 가린다
 //   await saveStorageState(context, process.env.PW_STORAGE_STATE); // 로그인 후 상태 저장 → MCP 가 PLAYWRIGHT_MCP_STORAGE_STATE 로 로드
 
@@ -126,7 +126,7 @@ async function launchWithMeta(opts = {}) {
     log(`경고: ${process.platform} 의 GPU 플래그는 '${profile.status}' (미실측). probe-fps.cjs 로 renderer/fps 를 확인하고 GPU_PROFILES 를 갱신할 것.`);
   }
   const args = [...(useGpu ? profile.args : []), ...(opts.args || [])];
-  const channel = opts.channel ?? (process.env.PW_CHANNEL || undefined);
+  const channel = opts.channel ?? (process.env.PW_CHANNEL || 'chrome');
   const browser = await pw.chromium.launch({
     headless: opts.headless ?? true,
     ...(channel ? { channel } : {}),
